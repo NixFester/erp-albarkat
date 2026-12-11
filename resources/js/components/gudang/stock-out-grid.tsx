@@ -11,7 +11,7 @@ import DataGrid, {
 } from 'devextreme-react/data-grid';
 import { useQuery } from '@tanstack/react-query';
 import axios from 'axios';
-import { router } from '@inertiajs/react';
+import { Link, router } from '@inertiajs/react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card';
 import { Combobox } from '@/components/ui/combobox';
@@ -348,12 +348,12 @@ const StockOutGrid = ({ stores = [], user }: { stores?: Store[]; user?: User }) 
                                                 <Button
                                                     variant="ghost"
                                                     size="icon"
-                                                    onClick={() => window.open(route('gudang.surat-jalan', { id: data.id, source_type: data.source_type }), '_blank')}
+                                                    onClick={() => router.visit(route('gudang.surat-jalan', { id: data.id, source_type: data.source_type }))}
                                                 >
                                                     <TruckIcon className="h-4 w-4" />
                                                 </Button>
                                             </TooltipTrigger>
-                                            <TooltipContent>Cetak Surat Jalan</TooltipContent>
+                                            <TooltipContent>Lihat Detail Surat Jalan</TooltipContent>
                                         </Tooltip>
                                         {(data.has_invoice && data.invoice_id) ? (
                                             <Tooltip>
@@ -374,7 +374,21 @@ const StockOutGrid = ({ stores = [], user }: { stores?: Store[]; user?: User }) 
                             }}
                         />
                         <Column dataField="timestamp" caption="Timestamp" dataType="datetime" format="dd/MM/yyyy HH:mm:ss" allowFiltering={false} />
-                        <Column dataField="transnumber" caption="No. Transaksi" />
+                        <Column
+                            dataField="transnumber"
+                            caption="No. Transaksi"
+                            cellRender={(cellData) => {
+                                const data = cellData.data as StockOutData;
+                                return (
+                                    <Link
+                                        href={route('gudang.surat-jalan', { id: data.id, source_type: data.source_type })}
+                                        className="underline"
+                                    >
+                                        {data.transnumber}
+                                    </Link>
+                                );
+                            }}
+                        />
                         <Column dataField="from_store" caption="Dari Toko Cabang" />
                         <Column
                             caption="Tujuan"

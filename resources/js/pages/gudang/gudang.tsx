@@ -20,8 +20,14 @@ const breadcrumbs: BreadcrumbItem[] = [
 interface Store { id: number; name: string }
 interface User { id: number; name: string; store?: { id: number; is_main: boolean } }
 
+const VALID_TABS = ['master-product', 'stock-out', 'stock-in', 'add-new'] as const;
+
 export default function Gudang({ totalProduct = 0, totalOutgoing = 0, totalIncoming = 0, stores = [], user }: { totalProduct?: number; totalOutgoing?: number; totalIncoming?: number; stores?: Store[]; user: User }) {
-    const [tab, setTab] = useState('master-product');
+    const [tab, setTab] = useState(() => {
+        if (typeof window === 'undefined') return 'master-product';
+        const param = new URLSearchParams(window.location.search).get('tab');
+        return param && (VALID_TABS as readonly string[]).includes(param) ? param : 'master-product';
+    });
 
     return (
         <AppLayout breadcrumbs={breadcrumbs}>

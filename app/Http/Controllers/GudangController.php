@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Inventory;
+use App\Models\Invoice;
+use App\Models\PendingPayment;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use App\Models\Product;
@@ -15,6 +17,7 @@ use App\Models\Store;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 
 class GudangController extends Controller
 {
@@ -1443,20 +1446,220 @@ class GudangController extends Controller
     }
 
     /**
-     * Printable "Surat Jalan" (delivery note) for a Barang Keluar row.
+     * Detail "Surat Jalan" (delivery note) page for a Barang Keluar row.
      * Handles both sale-generated transfers / manual transfers (source_type=transfer)
      * and legacy direct-sale invoices (source_type=sale).
      */
     public function suratJalan(Request $request, $id)
     {
         $sourceType = $request->query('source_type', 'transfer');
+        $data = $this->buildSuratJalanData($sourceType, $id);
 
+        $store = $request->user()->store;
+        if ($store && !$store->is_main) {
+            $fromStoreId = (int) $data['detail']['from_store_id'];
+            $toStoreId = (int) ($data['detail']['to_store']['id'] ?? 0);
+
+            if ($sourceType === 'sale' && $fromStoreId !== (int) $store->id) {
+                abort(403);
+            }
+            if ($sourceType !== 'sale' && $fromStoreId !== (int) $store->id && $toStoreId !== (int) $store->id) {
+                abort(403);
+            }
+        }
+
+        $isAuthorizedToDelete = $store === null || $store->is_main || (int) $data['detail']['from_store_id'] === (int) $store->id;
+        $data['detail']['can_delete'] = $isAuthorizedToDelete && !$data['detail']['is_cancelled'];
+
+        $shareUrl = URL::temporarySignedRoute('gudang.surat-jalan.print', now()->addDays(365), [
+            'id' => $id,
+            'source_type' => $sourceType,
+        ]);
+
+        return Inertia::render('gudang/detail-surat-jalan', [
+            'suratJalan' => $data['suratJalan'],
+            'detail' => $data['detail'],
+            'shareUrl' => $shareUrl,
+        ]);
+    }
+
+    /**
+     * Public printable Surat Jalan page (signed URL).
+     */
+    public function printSuratJalan(Request $request, $id)
+    {
+        $sourceType = $request->query('source_type', 'transfer');
+        $data = $this->buildSuratJalanData($sourceType, $id);
+
+        return Inertia::render('gudang/surat-jalan', [
+            'suratJalan' => $data['suratJalan'],
+        ]);
+    }
+
+    /**
+     * Delete an outgoing Surat Jalan (manual transfer or invoice-linked) and reverse stock.
+     * When linked to an Invoice, the Invoice is marked cancelled and its pending payments are removed.
+     */
+    public function destroySuratJalan(Request $request, $id)
+    {
+        $sourceType = $request->query('source_type', 'transfer');
+        $store = $request->user()->store;
+
+        if ($sourceType === 'sale') {
+            $invoice = Invoice::with(['items'])->findOrFail($id);
+
+            if ($store && !$store->is_main && (int) $invoice->from_store_id !== (int) $store->id) {
+                abort(403, 'Anda tidak memiliki izin untuk menghapus surat jalan ini.');
+            }
+
+            if ($invoice->is_cancelled) {
+                $alreadyCancelledMsg = 'Invoice terkait surat jalan ini sudah dibatalkan.';
+                if ($request->expectsJson()) {
+                    return response()->json(['message' => $alreadyCancelledMsg], 422);
+                }
+                return back()->withErrors(['delete' => $alreadyCancelledMsg]);
+            }
+
+            $useTransaction = env('DB_TRANS', true);
+            if ($useTransaction) {
+                DB::beginTransaction();
+            }
+
+            try {
+                if ($invoice->from_store_id) {
+                    foreach ($invoice->items as $item) {
+                        $this->incrementInventory($invoice->from_store_id, $item->product_variant_size_id, (int) $item->qty);
+                    }
+                }
+
+                $invoice->is_cancelled = true;
+                $invoice->cancelled_at = now();
+                $invoice->cancelled_by = $request->user()->id;
+                $invoice->save();
+
+                PendingPayment::where('invoice_id', $invoice->id)->delete();
+
+                if ($useTransaction) {
+                    DB::commit();
+                }
+
+                if ($request->expectsJson()) {
+                    return response()->json(['success' => true]);
+                }
+
+                return redirect()->route('gudang', ['tab' => 'stock-out'])
+                    ->with('success', 'Surat jalan berhasil dihapus, invoice terkait dibatalkan, dan stok telah dikembalikan.');
+            } catch (\Exception $e) {
+                if ($useTransaction) {
+                    DB::rollBack();
+                }
+                if ($request->expectsJson()) {
+                    return response()->json(['message' => 'Gagal menghapus surat jalan', 'error' => $e->getMessage()], 500);
+                }
+                return back()->withErrors(['delete' => 'Gagal menghapus surat jalan: ' . $e->getMessage()]);
+            }
+        }
+
+        $transfer = ProductTransfer::with(['items', 'invoice.items'])
+            ->where('type', 'out')
+            ->findOrFail($id);
+
+        if ($store && !$store->is_main && (int) $transfer->from_store_id !== (int) $store->id) {
+            abort(403, 'Anda tidak memiliki izin untuk menghapus surat jalan ini.');
+        }
+
+        $useTransaction = env('DB_TRANS', true);
+        if ($useTransaction) {
+            DB::beginTransaction();
+        }
+
+        try {
+            if ($transfer->invoice !== null) {
+                $invoice = $transfer->invoice;
+
+                if (!$invoice->is_cancelled) {
+                    $originStoreId = $invoice->from_store_id ?? $transfer->from_store_id;
+                    if ($originStoreId) {
+                        foreach ($invoice->items as $item) {
+                            $this->incrementInventory($originStoreId, $item->product_variant_size_id, (int) $item->qty);
+                        }
+                    }
+
+                    $invoice->is_cancelled = true;
+                    $invoice->cancelled_at = now();
+                    $invoice->cancelled_by = $request->user()->id;
+                    $invoice->save();
+
+                    PendingPayment::where('invoice_id', $invoice->id)->delete();
+                }
+            } else {
+                foreach ($transfer->items as $item) {
+                    $qtyToReverse = max(0, (int) $item->qty - (int) ($item->returned_qty ?? 0));
+                    if ($qtyToReverse <= 0) {
+                        continue;
+                    }
+
+                    if ($transfer->from_store_id) {
+                        $this->incrementInventory($transfer->from_store_id, $item->product_variant_size_id, $qtyToReverse);
+                    }
+
+                    if ($transfer->destination_type === 'store' && $transfer->to_store_id) {
+                        $invTo = Inventory::where('store_id', $transfer->to_store_id)
+                            ->where('product_variant_size_id', $item->product_variant_size_id)
+                            ->first();
+                        if ($invTo) {
+                            $invTo->qty = max(0, $invTo->qty - $qtyToReverse);
+                            $invTo->save();
+                        }
+                    }
+                }
+            }
+
+            $transfer->delete();
+
+            if ($useTransaction) {
+                DB::commit();
+            }
+
+            if ($request->expectsJson()) {
+                return response()->json(['success' => true]);
+            }
+
+            return redirect()->route('gudang', ['tab' => 'stock-out'])
+                ->with('success', 'Surat jalan berhasil dihapus dan stok telah dikembalikan.');
+        } catch (\Exception $e) {
+            if ($useTransaction) {
+                DB::rollBack();
+            }
+            if ($request->expectsJson()) {
+                return response()->json(['message' => 'Gagal menghapus surat jalan', 'error' => $e->getMessage()], 500);
+            }
+            return back()->withErrors(['delete' => 'Gagal menghapus surat jalan: ' . $e->getMessage()]);
+        }
+    }
+
+    private function incrementInventory(int $storeId, int $sizeId, int $qty): void
+    {
+        if ($qty <= 0) {
+            return;
+        }
+        $inv = Inventory::firstOrCreate([
+            'store_id' => $storeId,
+            'product_variant_size_id' => $sizeId,
+        ], ['qty' => 0]);
+        $inv->qty += $qty;
+        $inv->save();
+    }
+
+    private function buildSuratJalanData(string $sourceType, $id): array
+    {
         if ($sourceType === 'sale') {
             $invoice = \App\Models\Invoice::with([
                 'items.product',
                 'items.productVariant',
                 'items.productVariantSize',
                 'fromStore',
+                'user',
             ])->findOrFail($id);
 
             $recipient = $invoice->customer_name;
@@ -1464,11 +1667,44 @@ class GudangController extends Controller
             $noSurat = $invoice->invoice_number;
             $date = $invoice->created_at;
             $fromStore = $invoice->fromStore;
-            $items = $invoice->items->map(fn ($it) => [
+            $printItems = $invoice->items->map(fn ($it) => [
                 'name' => $this->composeItemName($it->productVariant?->name, $it->productVariant?->ketebalan, $it->productVariantSize?->size),
                 'qty' => $it->qty,
                 'notes' => $this->composeKeterangan($it->product?->name, $it->notes),
             ])->values();
+
+            $detail = [
+                'id' => $invoice->id,
+                'source_type' => 'sale',
+                'transnumber' => $invoice->invoice_number,
+                'created_at' => $invoice->created_at,
+                'pic' => $invoice->user?->name ?? 'N/A',
+                'from_store_id' => $invoice->from_store_id,
+                'from_store' => [
+                    'id' => $fromStore?->id,
+                    'name' => $fromStore?->name ?? '-',
+                    'address' => $fromStore?->address,
+                ],
+                'destination_type' => 'customer',
+                'to_store' => null,
+                'customer_name' => $invoice->customer_name,
+                'customer_phone' => $invoice->customer_phone,
+                'customer_address' => $invoice->customer_address,
+                'has_invoice' => true,
+                'invoice_id' => $invoice->id,
+                'invoice_number' => $invoice->invoice_number,
+                'is_cancelled' => (bool) ($invoice->is_cancelled ?? false),
+                'total_qty' => (int) $invoice->items->sum('qty'),
+                'items' => $invoice->items->map(fn ($it) => [
+                    'id' => $it->id,
+                    'product_name' => $it->product?->name ?? '-',
+                    'variant_name' => $it->productVariant?->name ?? '-',
+                    'ketebalan' => $it->productVariant?->ketebalan,
+                    'size' => $it->productVariantSize?->size ?? '-',
+                    'qty' => (int) $it->qty,
+                    'notes' => $it->notes,
+                ])->values(),
+            ];
         } else {
             $transfer = ProductTransfer::with([
                 'items.product',
@@ -1476,7 +1712,9 @@ class GudangController extends Controller
                 'items.productVariantSize',
                 'fromStore',
                 'toStore',
-            ])->findOrFail($id);
+                'user',
+                'invoice',
+            ])->where('type', 'out')->findOrFail($id);
 
             if ($transfer->destination_type === 'customer') {
                 $recipient = $transfer->customer_name;
@@ -1488,20 +1726,57 @@ class GudangController extends Controller
             $noSurat = $transfer->transnumber;
             $date = $transfer->created_at;
             $fromStore = $transfer->fromStore;
-            $items = $transfer->items->map(fn ($it) => [
+            $printItems = $transfer->items->map(fn ($it) => [
                 'name' => $this->composeItemName($it->productVariant?->name, $it->productVariant?->ketebalan, $it->productVariantSize?->size),
                 'qty' => $it->qty,
                 'notes' => $this->composeKeterangan($it->product?->name, null),
             ])->values();
+
+            $detail = [
+                'id' => $transfer->id,
+                'source_type' => 'transfer',
+                'transnumber' => $transfer->transnumber,
+                'created_at' => $transfer->created_at,
+                'pic' => $transfer->user?->name ?? 'N/A',
+                'from_store_id' => $transfer->from_store_id,
+                'from_store' => [
+                    'id' => $fromStore?->id,
+                    'name' => $fromStore?->name ?? '-',
+                    'address' => $fromStore?->address,
+                ],
+                'destination_type' => $transfer->destination_type,
+                'to_store' => $transfer->toStore ? [
+                    'id' => $transfer->toStore->id,
+                    'name' => $transfer->toStore->name,
+                    'address' => $transfer->toStore->address,
+                ] : null,
+                'customer_name' => $transfer->customer_name,
+                'customer_phone' => $transfer->customer_phone,
+                'customer_address' => $transfer->customer_address,
+                'has_invoice' => $transfer->invoice !== null,
+                'invoice_id' => $transfer->invoice?->id,
+                'invoice_number' => $transfer->invoice?->invoice_number,
+                'is_cancelled' => (bool) ($transfer->invoice?->is_cancelled ?? false),
+                'total_qty' => (int) $transfer->items->sum('qty'),
+                'items' => $transfer->items->map(fn ($it) => [
+                    'id' => $it->id,
+                    'product_name' => $it->product?->name ?? '-',
+                    'variant_name' => $it->productVariant?->name ?? '-',
+                    'ketebalan' => $it->productVariant?->ketebalan,
+                    'size' => $it->productVariantSize?->size ?? '-',
+                    'qty' => (int) $it->qty,
+                    'notes' => null,
+                ])->values(),
+            ];
         }
 
-        return Inertia::render('gudang/surat-jalan', [
+        return [
             'suratJalan' => [
                 'recipient' => $recipient,
                 'address' => $address,
                 'no_surat' => $noSurat,
                 'date' => $date,
-                'items' => $items,
+                'items' => $printItems,
                 // Sender letterhead, sourced from the origin store with the same
                 // Al-Barkat fallbacks as the invoice print.
                 'sender' => [
@@ -1513,7 +1788,8 @@ class GudangController extends Controller
                     'website' => $fromStore?->website ?? 'www.albarkat-carpets.com',
                 ],
             ],
-        ]);
+            'detail' => $detail,
+        ];
     }
 
     private function composeItemName($variant, $ketebalan, $size): string

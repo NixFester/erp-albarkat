@@ -35,5 +35,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('transfers/{transferId}/items', [GudangController::class, 'transferItems'])->name('gudang.transfer-items');
         Route::patch('transfers/{id}', [GudangController::class, 'updateTransferIn'])->name('gudang.transfer.update');
         Route::get('surat-jalan/{id}', [GudangController::class, 'suratJalan'])->name('gudang.surat-jalan');
+        Route::delete('surat-jalan/{id}', [GudangController::class, 'destroySuratJalan'])->name('gudang.surat-jalan.destroy');
     });
 });
+
+// Public, signed route for printable surat jalan link
+Route::get('/gudang/surat-jalan/{id}/print', [GudangController::class, 'printSuratJalan'])
+    ->name('gudang.surat-jalan.print')
+    ->middleware('signed');
