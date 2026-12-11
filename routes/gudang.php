@@ -13,7 +13,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('products/import/stores', [GudangController::class, 'importStores'])->name('gudang.products.import.stores');
         Route::post('products/import', [GudangController::class, 'importProducts'])->name('gudang.products.import');
         Route::get('products/{id}', [GudangController::class, 'show'])->name('gudang.show');
-        Route::get('products/{id}/detail', [GudangController::class, 'showDetail'])->name('gudang.show');
+        Route::get('products/{id}/detail', [GudangController::class, 'showDetail'])->name('gudang.show.detail');
         Route::get('products/{productId}/variant/{variantId}/sizes', [GudangController::class, 'variantSizesStock']);
         Route::post('products', [GudangController::class, 'store']);
         Route::put('products/{id}', [GudangController::class, 'updateProduct']);
