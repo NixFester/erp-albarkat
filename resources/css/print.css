@@ -1,0 +1,97 @@
+/* Print styles */
+@media print {
+    /* Ensure background colors (green header, colored total boxes) are printed */
+    html,
+    body {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+        background-color: white !important;
+        margin: 0;
+    }
+
+    /* Hide everything on the page except the invoice sheet */
+    body * {
+        visibility: hidden;
+    }
+    .print-container,
+    .print-container * {
+        visibility: visible;
+    }
+
+    /* When printed pages are portalled straight into <body> (invoice), drop the rest of
+       the app from the layout entirely: visibility:hidden alone keeps the sidebar's
+       width and the page height, which shifted the sheet and added blank sheets. */
+    body:has(> .print-root) > *:not(.print-root) {
+        display: none !important;
+    }
+    /* Keep it in normal flow: as the only body content, an absolutely positioned
+       root gives the document no height and Chrome drops every page after the first. */
+    .print-root {
+        position: static !important;
+    }
+
+    /* Anchor the sheet to the top-left of the printable area and let it flow.
+       See printable-invoice.tsx for how the sheet is sized in print. */
+    .print-container {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+    }
+
+    /* Page break controls */
+    .print-break-inside-avoid {
+        break-inside: avoid;
+    }
+    .print-break-before {
+        break-before: page;
+    }
+    .print-break-after {
+        break-after: page;
+    }
+
+    /* Portrait A4 with no margin: every printed page is a .half-page box that
+       already is the full sheet and carries its own padding. */
+    @page {
+        size: A4;
+        margin: 0;
+    }
+
+    .half-page {
+        break-after: page;
+    }
+    .half-page:last-child {
+        break-after: auto;
+    }
+}
+
+/*
+ * Half-page print layout (invoice, surat jalan): a portrait A4 sheet whose content
+ * is an A4-portrait design scaled to A5 (148.5 / 210 = 0.70711) and turned 90°
+ * clockwise into the TOP half, so it reads like a landscape page and the
+ * bottom half stays empty. Used on screen too, as a print preview.
+ *
+ * Transform (applied right to left) on a 210 x 297mm box anchored top-left:
+ *   scale -> 148.5 x 210mm, rotate(90deg) -> 210 x 148.5mm left of the origin,
+ *   translateX(210mm) -> moves it right into the top half of the page.
+ * The letterhead ends up along the right edge of the sheet.
+ * Height is 296mm, not 297mm, so printer rounding never spills a blank page.
+ */
+.half-page {
+    position: relative;
+    width: 210mm;
+    height: 296mm;
+    overflow: hidden;
+    background: white;
+}
+.half-page-content {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    width: 210mm;
+    height: 297mm;
+    transform-origin: top left;
+    transform: translateX(210mm) rotate(90deg) scale(0.70711);
+}
