@@ -43,7 +43,7 @@ class HrController extends Controller
             'name' => 'required|string|max:255',
             'email' => 'required|string|email|max:255|unique:users',
             'username' => 'required|string|max:255|unique:users',
-            'password' => 'required|string|min:8|confirmed',
+            'password' => 'required|string|confirmed',
             'password_confirmation' => 'required',
             'role' => 'required|string|in:super_admin,admin_gudang,admin_acc,admin_toko',
             'store_id' => 'nullable|exists:stores,id',
@@ -79,7 +79,7 @@ class HrController extends Controller
         if ($request->filled('password')) {
             // Validate password and confirmation match
             $request->validate([
-                'password' => 'required|string|min:8|confirmed',
+                'password' => 'required|string|confirmed',
                 'password_confirmation' => 'required',
             ]);
 

@@ -1,0 +1,186 @@
+<?php
+
+namespace App\Filament\Resources;
+
+use App\Filament\Resources\ProductResource\Pages;
+use App\Filament\Support\BranchScope;
+use App\Filament\Support\RupiahInput;
+use App\Models\Product;
+use BackedEnum;
+use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\TextInput;
+use Filament\Resources\Resource;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Schema;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+use UnitEnum;
+
+class ProductResource extends Resource
+{
+    protected static ?string $model = Product::class;
+
+    protected static string | UnitEnum | null $navigationGroup = 'Gudang';
+
+    protected static ?string $navigationLabel = 'Master Karpet';
+
+    protected static ?string $modelLabel = 'Karpet';
+
+    protected static ?string $pluralModelLabel = 'Master Karpet';
+
+    protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-cube';
+
+    protected static ?int $navigationSort = 1;
+
+    public static function getEloquentQuery(): Builder
+    {
+        $effectiveStoreId = BranchScope::effectiveStoreId();
+
+        return parent::getEloquentQuery()
+            ->with([
+                'variants.sizes.inventory' => function ($q) use ($effectiveStoreId) {
+                    if ($effectiveStoreId) {
+                        $q->where('store_id', $effectiveStoreId);
+                    }
+                },
+            ]);
+    }
+
+    public static function form(Schema $schema): Schema
+    {
+        return $schema
+            ->columns(1)
+            ->components([
+                Section::make('Informasi Merk Karpet')
+                    ->icon('heroicon-o-cube')
+                    ->columnSpanFull()
+                    ->columns(1)
+                    ->schema([
+                        TextInput::make('name')
+                            ->label('Nama / Merk Karpet')
+                            ->prefixIcon('heroicon-o-tag')
+                            ->placeholder('Contoh: Karpet Turki Al-Aqsa')
+                            ->required()
+                            ->maxLength(255),
+                    ]),
+
+                Section::make('Varian & Ukuran Karpet')
+                    ->icon('heroicon-o-squares-2x2')
+                    ->columnSpanFull()
+                    ->columns(1)
+                    ->schema([
+                        Repeater::make('variants')
+                            ->label('Daftar Varian')
+                            ->relationship()
+                            ->minItems(1)
+                            ->defaultItems(1)
+                            ->addActionLabel('Tambah Varian')
+                            ->columnSpanFull()
+                            ->columns(1)
+                            ->schema([
+                                TextInput::make('name')
+                                    ->label('Nama Varian / Motif')
+                                    ->required()
+                                    ->maxLength(255),
+                                TextInput::make('ketebalan')
+                                    ->label('Ketebalan (Opsional)')
+                                    ->placeholder('Contoh: 14 mm')
+                                    ->maxLength(100),
+                                FileUpload::make('image')
+                                    ->label('Foto Karpet (Opsional)')
+                                    ->disk('public')
+                                    ->directory('products/variants')
+                                    ->image()
+                                    ->maxSize(4096),
+                                Repeater::make('sizes')
+                                    ->label('Ukuran & Harga Katalog')
+                                    ->relationship()
+                                    ->minItems(1)
+                                    ->defaultItems(1)
+                                    ->addActionLabel('Tambah Ukuran')
+                                    ->columnSpanFull()
+                                    ->columns(1)
+                                    ->schema([
+                                        TextInput::make('size')
+                                            ->label('Ukuran')
+                                            ->placeholder('Contoh: 200x300')
+                                            ->required()
+                                            ->maxLength(100),
+                                        RupiahInput::make('price', 'Harga Katalog')
+                                            ->required(),
+                                    ]),
+                            ]),
+                    ]),
+            ]);
+    }
+
+    public static function table(Table $table): Table
+    {
+        return $table
+            ->defaultSort('name')
+            ->recordUrl(fn (Product $record): string => static::getUrl('view', ['record' => $record]))
+            ->columns([
+                TextColumn::make('name')
+                    ->label('Nama Karpet')
+                    ->icon('heroicon-o-cube')
+                    ->searchable(query: function (Builder $query, string $search): Builder {
+                        return $query->where(function (Builder $q) use ($search) {
+                            $q->where('name', 'like', "%{$search}%")
+                                ->orWhereHas('variants', fn (Builder $v) => $v->where('name', 'like', "%{$search}%"));
+                        });
+                    })
+                    ->sortable()
+                    ->weight('bold'),
+                TextColumn::make('variants_count')
+                    ->label('Jumlah Varian')
+                    ->icon('heroicon-o-swatch')
+                    ->state(fn (Product $record): string => $record->variants->count() . ' varian'),
+                TextColumn::make('total_stock')
+                    ->label('Total Stok' . (BranchScope::canViewAllStores() ? ' (Semua Cabang)' : ' (Cabang Ini)'))
+                    ->state(function (Product $record): string {
+                        $sum = $record->variants->sum(
+                            fn ($variant) => $variant->sizes->sum(
+                                fn ($size) => $size->inventory->sum('qty')
+                            )
+                        );
+
+                        return number_format((int) $sum, 0, ',', '.') . ' pcs';
+                    })
+                    ->badge()
+                    ->icon('heroicon-m-archive-box')
+                    ->color(fn (Product $record): string => $record->variants->sum(fn ($v) => $v->sizes->sum(fn ($s) => $s->inventory->sum('qty'))) > 0 ? 'success' : 'gray'),
+                TextColumn::make('price_range')
+                    ->label('Rentang Harga Katalog')
+                    ->icon('heroicon-o-tag')
+                    ->state(function (Product $record): string {
+                        $prices = $record->variants
+                            ->flatMap(fn ($v) => $v->sizes->pluck('price'))
+                            ->filter(fn ($p) => $p !== null)
+                            ->map(fn ($p) => (float) $p);
+
+                        if ($prices->isEmpty()) {
+                            return '-';
+                        }
+
+                        $min = $prices->min();
+                        $max = $prices->max();
+
+                        return $min === $max
+                            ? RupiahInput::format($min)
+                            : RupiahInput::format($min) . ' – ' . RupiahInput::format($max);
+                    }),
+            ]);
+    }
+
+    public static function getPages(): array
+    {
+        return [
+            'index' => Pages\ListProducts::route('/'),
+            'create' => Pages\CreateProduct::route('/create'),
+            'view' => Pages\ViewProduct::route('/{record}'),
+            'edit' => Pages\EditProduct::route('/{record}/edit'),
+        ];
+    }
+}

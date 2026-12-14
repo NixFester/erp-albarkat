@@ -1,0 +1,65 @@
+@php
+    $record = $getRecord();
+@endphp
+
+<div class="space-y-6">
+    <div>
+        <h3 class="mb-3 flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-[#0E3A2B]">
+            <x-filament::icon icon="heroicon-o-cube" class="h-4 w-4 text-[#14634A]" />
+            <span>Daftar Karpet ({{ $record->items->count() }} item)</span>
+        </h3>
+        <div class="overflow-x-auto rounded-xl border border-[#D4DDD7] bg-white">
+            <table class="min-w-full divide-y divide-[#E4EBE6] text-sm">
+                <thead class="bg-gradient-to-b from-[#EAF3EE] to-[#DFECE4] text-left text-xs font-bold uppercase text-[#0E3A2B] border-b border-[#C68B2C]/35">
+                    <tr>
+                        <th class="px-4 py-3">Nama Karpet</th>
+                        <th class="px-4 py-3">Varian</th>
+                        <th class="px-4 py-3">Ukuran</th>
+                        <th class="px-4 py-3 text-right">Qty</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-[#E4EBE6]">
+                    @foreach ($record->items as $item)
+                        <tr class="hover:bg-[#F2F8F4]">
+                            <td class="px-4 py-3 font-medium text-[#0F241C]">{{ $item->product?->name ?? '-' }}</td>
+                            <td class="px-4 py-3 text-[#3B4D45]">{{ $item->productVariant?->name ?? '-' }}</td>
+                            <td class="px-4 py-3 text-[#3B4D45]">{{ $item->productVariantSize?->size ?? '-' }}</td>
+                            <td class="px-4 py-3 text-right font-semibold tabular-nums text-[#0F241C]">{{ (int) $item->qty }} pcs</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    @if ($record->type === 'in')
+        <div>
+            <h3 class="mb-3 flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-[#0E3A2B]">
+                <x-filament::icon icon="heroicon-o-link" class="h-4 w-4 text-[#14634A]" />
+                <span>Link Pembayaran / Termin Supplier ({{ $record->payments->count() }})</span>
+            </h3>
+            <div class="rounded-xl border border-[#D4DDD7] bg-white p-4">
+                @if ($record->payments->isEmpty())
+                    <p class="text-sm text-[#3B4D45]">Belum ada link pembayaran tercatat.</p>
+                @else
+                    <ul class="space-y-2 text-sm">
+                        @foreach ($record->payments as $idx => $payment)
+                            <li class="flex items-center gap-2">
+                                <span class="rounded bg-[#EAF3EE] px-2 py-0.5 text-xs font-semibold text-[#0E3A2B]">
+                                    Termin #{{ $idx + 1 }}
+                                </span>
+                                @if (str_starts_with($payment->link, 'http://') || str_starts_with($payment->link, 'https://'))
+                                    <a href="{{ $payment->link }}" target="_blank" rel="noopener noreferrer" class="text-[#0E4A36] underline hover:text-[#14634A] break-all">
+                                        {{ $payment->link }}
+                                    </a>
+                                @else
+                                    <span class="text-[#0F241C]">{{ $payment->link }}</span>
+                                @endif
+                            </li>
+                        @endforeach
+                    </ul>
+                @endif
+            </div>
+        </div>
+    @endif
+</div>

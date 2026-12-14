@@ -299,9 +299,8 @@ export default function PendingTab({ pendingTab, setPendingTab, pendingForm, set
                             <Column dataField="store_name" caption="Toko/Cabang" />
                             <Column
                                 dataField="description"
-                                caption="Invoice / Customer"
+                                caption="Deskripsi"
                                 cellRender={({ data }: { data: PendingRow }) => {
-                                    // If there's an invoice_id, make it clickable to view transaction details
                                     if (data.invoice_id) {
                                         return (
                                             <Link
@@ -312,11 +311,10 @@ export default function PendingTab({ pendingTab, setPendingTab, pendingForm, set
                                             </Link>
                                         );
                                     }
-                                    // Otherwise, just show the description as text
                                     return data.description;
                                 }}
                             />
-                            <Column dataField="amount" caption="Sisa Tagihan" dataType="number" format="currency" />
+                            <Column dataField="amount" caption="Nominal" dataType="number" format="currency" />
                             <Column
                                 caption="Lampiran"
                                 cellRender={({ data }: { data: PendingRow }) => {
@@ -369,8 +367,24 @@ export default function PendingTab({ pendingTab, setPendingTab, pendingForm, set
                     <CardContent>
                         <DataGrid dataSource={piutang} showBorders keyExpr="id">
                             <Column dataField="store_name" caption="Toko/Cabang" />
-                            <Column dataField="description" caption="Deskripsi" />
-                            <Column dataField="amount" caption="Nominal" dataType="number" format="currency" />
+                            <Column
+                                dataField="description"
+                                caption="Invoice / Deskripsi"
+                                cellRender={({ data }: { data: PendingRow }) => {
+                                    if (data.invoice_id) {
+                                        return (
+                                            <Link
+                                                href={route('sales.show', data.invoice_id)}
+                                                className="underline"
+                                            >
+                                                {data.description}
+                                            </Link>
+                                        );
+                                    }
+                                    return data.description;
+                                }}
+                            />
+                            <Column dataField="amount" caption="Nominal / Sisa" dataType="number" format="currency" />
                             <Column
                                 caption="Lampiran"
                                 cellRender={({ data }: { data: PendingRow }) => {

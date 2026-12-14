@@ -25,3 +25,7 @@ Route::middleware(['auth', 'verified'])->prefix('sales')->group(function () {
 Route::get('/sales/{id}/print', [SalesController::class, 'print'])
     ->name('sales.print')
     ->middleware('signed');
+
+Route::get('/sales/{id}/pdf', [SalesController::class, 'downloadPdf'])
+    ->name('sales.pdf')
+    ->middleware('signed');

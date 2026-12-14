@@ -1,0 +1,460 @@
+@import '../../../../vendor/filament/filament/resources/css/theme.css';
+
+@source '../../../../app/Filament/**/*';
+@source '../../../../resources/views/filament/**/*';
+
+/* Istana Al-Barkat — Velvet Emerald & Brushed Gold Gradient Theme:
+   Light-only high-contrast theme with rich green oriental carpet gradients,
+   emerald-mist pearl surfaces, and antique gold hairlines. */
+:root {
+    --font-display: 'Playfair Display', Georgia, 'Times New Roman', serif;
+    color-scheme: light;
+}
+
+@layer base {
+    body,
+    .fi-body {
+        background-color: #eef4f0;
+        background-image:
+            radial-gradient(circle at 0% 0%, rgba(16, 85, 62, 0.12) 0%, transparent 45%),
+            radial-gradient(circle at 100% 0%, rgba(212, 168, 83, 0.16) 0%, transparent 42%),
+            linear-gradient(165deg, #f1f6f3 0%, #f7f3ea 54%, #ebf3ee 100%);
+        background-attachment: fixed;
+        color: #0f241c;
+        font-size: 15px;
+    }
+}
+
+.fi-main {
+    background-color: transparent;
+    color: #0f241c;
+}
+
+.albarkat-display {
+    font-family: var(--font-display);
+    letter-spacing: -0.015em;
+}
+
+.fi-header-heading,
+.fi-section-header-heading,
+.fi-ta-header-heading,
+.fi-modal-heading {
+    font-family: var(--font-display);
+    letter-spacing: -0.015em;
+    color: #0f241c;
+}
+
+.fi-header-heading {
+    font-size: 1.75rem;
+    font-weight: 700;
+}
+
+.fi-section-header-description,
+.fi-ta-header-description,
+.fi-header-subheading,
+.fi-breadcrumbs-item-label {
+    color: #3b4d45;
+}
+
+/* Satin Pearl Topbar with Emerald-Gold-Emerald Gradient Hairline */
+.fi-topbar {
+    background: linear-gradient(90deg, #ffffff 0%, #fbf8f1 60%, #f2f8f5 100%) !important;
+    border-bottom: 2px solid transparent;
+    border-image: linear-gradient(90deg, #0f513c 0%, #d4a853 50%, #0f513c 100%) 1;
+    box-shadow: 0 4px 18px rgba(10, 46, 33, 0.06);
+    color: #10241c;
+}
+
+.fi-topbar .fi-icon-btn,
+.fi-topbar-item-label,
+.fi-user-menu-trigger {
+    color: #10241c;
+}
+
+/* Signature Velvet Emerald Carpet Sidebar */
+.fi-sidebar {
+    background:
+        radial-gradient(ellipse at 20% 0%, rgba(45, 160, 118, 0.3) 0%, transparent 50%),
+        radial-gradient(ellipse at 85% 100%, rgba(212, 168, 83, 0.18) 0%, transparent 48%),
+        linear-gradient(180deg, #0d4230 0%, #072b1f 52%, #041a12 100%) !important;
+    border-inline-end: 1.5px solid rgba(218, 179, 98, 0.35);
+    box-shadow: 6px 0 32px rgba(7, 43, 31, 0.18);
+}
+
+.fi-sidebar-group {
+    padding-top: 0.35rem;
+}
+
+.fi-sidebar-group + .fi-sidebar-group {
+    border-top: 1px solid rgba(218, 179, 98, 0.16);
+    padding-top: 1rem;
+}
+
+.fi-sidebar-group-label {
+    color: #f2d07b !important;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+}
+
+.fi-sidebar-group-btn .fi-icon,
+.fi-sidebar-group-collapse-btn {
+    color: rgba(242, 208, 123, 0.88) !important;
+}
+
+.fi-sidebar-item-label {
+    color: #f4f7f4 !important;
+    font-weight: 500;
+    letter-spacing: 0.005em;
+}
+
+.fi-sidebar-item-btn {
+    border-radius: 0.625rem;
+    transition: all 150ms ease;
+}
+
+.fi-sidebar-item-btn > .fi-icon {
+    color: #dce8e1 !important;
+}
+
+.fi-sidebar-item.fi-sidebar-item-has-url > .fi-sidebar-item-btn:hover {
+    background: linear-gradient(90deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.03) 100%) !important;
+}
+
+.fi-sidebar-item.fi-active > .fi-sidebar-item-btn {
+    background: linear-gradient(90deg, rgba(229, 191, 107, 0.3) 0%, rgba(25, 118, 86, 0.34) 100%) !important;
+    border: 1px solid rgba(242, 208, 123, 0.42);
+    border-inline-start: 3px solid #f2d07b;
+    border-radius: 0.625rem;
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.18);
+}
+
+.fi-sidebar-item.fi-active > .fi-sidebar-item-btn > .fi-sidebar-item-label {
+    color: #ffffff !important;
+    font-weight: 700;
+}
+
+.fi-sidebar-item.fi-active > .fi-sidebar-item-btn > .fi-icon {
+    color: #f5d68b !important;
+}
+
+.fi-sidebar-group-dropdown-trigger-btn:hover {
+    background-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+.fi-sidebar-group-dropdown-trigger-btn .fi-icon {
+    color: #f5d68b !important;
+}
+
+.fi-sidebar-footer {
+    border-color: rgba(218, 179, 98, 0.2) !important;
+}
+
+.albarkat-sidebar-logout-btn {
+    color: #fdfbf6;
+    background: linear-gradient(90deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.03) 100%);
+    border: 1px solid rgba(218, 179, 98, 0.3);
+}
+
+.albarkat-sidebar-logout-btn:hover {
+    color: #ffffff;
+    background: linear-gradient(90deg, rgba(190, 18, 60, 0.42) 0%, rgba(136, 19, 55, 0.35) 100%);
+    border-color: rgba(251, 113, 133, 0.55);
+}
+
+/* Luxury Sections, Tables, Modals & Dropdowns */
+.fi-section:not(.fi-section-not-contained):not(.fi-aside),
+.fi-ta-ctn,
+.fi-modal-window,
+.fi-dropdown-panel {
+    background: linear-gradient(180deg, #ffffff 0%, #fcfbf8 100%);
+    border-color: #d4ddd7;
+    color: #0f241c;
+    border-radius: 1rem;
+    box-shadow:
+        0 1px 3px rgba(10, 46, 33, 0.05),
+        0 12px 30px -12px rgba(10, 46, 33, 0.1),
+        inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.fi-section:not(.fi-section-not-contained):not(.fi-aside) > .fi-section-header {
+    background: linear-gradient(90deg, rgba(20, 99, 74, 0.06) 0%, rgba(212, 168, 83, 0.06) 100%);
+    border-bottom: 1px solid #e4ebe6;
+}
+
+.fi-section.fi-section-not-contained {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+}
+
+.fi-section.fi-section-not-contained > .fi-section-header {
+    background: transparent;
+    border: none;
+    padding: 0 0 0.75rem 0;
+}
+
+.fi-section-header-icon {
+    color: #0f513c;
+}
+
+.fi-dropdown-list-item-label {
+    color: #0f241c;
+}
+
+/* Luxury Sage-Emerald Tables */
+.fi-ta-text,
+.fi-ta-cell,
+.fi-input,
+.fi-btn-label {
+    font-variant-numeric: tabular-nums;
+}
+
+.fi-ta-header-cell {
+    background: linear-gradient(180deg, #eaf3ee 0%, #dfece4 100%);
+    color: #0e3a2b;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    border-bottom: 1.5px solid rgba(198, 139, 44, 0.35);
+}
+
+.fi-ta-header-cell-sort-btn {
+    color: #0e3a2b;
+}
+
+.fi-ta-cell,
+.fi-ta-text-item {
+    font-size: 0.9375rem;
+    color: #0f241c;
+}
+
+.fi-ta-cell {
+    padding-block: 0.875rem;
+}
+
+.fi-ta-text-description,
+.fi-ta-text-list-limited-message,
+.fi-pagination-overview {
+    color: #3b4d45;
+}
+
+.fi-ta-row {
+    transition: background 140ms ease;
+}
+
+.fi-ta-row:hover {
+    background: linear-gradient(90deg, #f2f8f4 0%, #fbf8f0 100%);
+}
+
+.fi-ta-row:has(a) {
+    cursor: pointer;
+}
+
+/* Featured Velvet-Emerald Hero KPI Card + Gold-Trimmed Satin KPI Cards */
+.fi-wi-stats-overview-stat {
+    position: relative;
+    overflow: hidden;
+    padding: 1.35rem 1.5rem;
+    border-radius: 1rem;
+    transition: transform 160ms ease, box-shadow 160ms ease;
+}
+
+.fi-wi-stats-overview-stat-value {
+    font-size: clamp(1.375rem, 1.8vw, 1.75rem);
+    line-height: 1.25;
+}
+
+.fi-wi-stats-overview-stat-label,
+.fi-wi-stats-overview-stat-description {
+    line-height: 1.4;
+    white-space: normal;
+}
+
+.fi-wi-stats-overview-stat:first-child {
+    background: linear-gradient(135deg, #0e4a36 0%, #146b4e 55%, #082f22 100%);
+    border: 1px solid rgba(232, 197, 116, 0.45);
+    box-shadow: 0 10px 26px -10px rgba(8, 47, 34, 0.4);
+}
+
+.fi-wi-stats-overview-stat:first-child .fi-wi-stats-overview-stat-label {
+    color: #f4d58d !important;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.fi-wi-stats-overview-stat:first-child .fi-wi-stats-overview-stat-value {
+    color: #ffffff !important;
+}
+
+.fi-wi-stats-overview-stat:first-child .fi-wi-stats-overview-stat-description {
+    color: #dff2e8 !important;
+}
+
+.fi-wi-stats-overview-stat:first-child .fi-icon {
+    color: #f4d58d !important;
+}
+
+.fi-wi-stats-overview-stat:not(:first-child) {
+    background: linear-gradient(155deg, #ffffff 0%, #f8fbf9 65%, #fbf6ec 100%);
+    border: 1px solid #d4ddd7;
+    box-shadow:
+        0 1px 3px rgba(10, 46, 33, 0.05),
+        0 10px 24px -12px rgba(10, 46, 33, 0.1),
+        inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.fi-wi-stats-overview-stat:not(:first-child)::before {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    top: 0;
+    height: 3px;
+    background: linear-gradient(90deg, #14634a 0%, #d4a853 100%);
+}
+
+.fi-wi-stats-overview-stat:not(:first-child) .fi-wi-stats-overview-stat-label {
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: #3b4d45;
+}
+
+.fi-wi-stats-overview-stat:not(:first-child) .fi-wi-stats-overview-stat-value {
+    color: #0f241c;
+}
+
+.fi-wi-stats-overview-stat:not(:first-child) .fi-wi-stats-overview-stat-description {
+    color: #3b4d45;
+}
+
+.fi-wi-stats-overview-stat:hover {
+    transform: translateY(-2px);
+    box-shadow:
+        0 6px 16px rgba(10, 46, 33, 0.1),
+        0 16px 30px -10px rgba(10, 46, 33, 0.14);
+}
+
+/* Satin Emerald Gradient Primary Buttons */
+.fi-btn {
+    min-height: 2.625rem;
+    border-radius: 0.625rem;
+    transition: all 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.fi-btn.fi-color-primary:not(.fi-outlined) {
+    background-image: linear-gradient(135deg, #167355 0%, #0d4b37 100%);
+    color: #ffffff !important;
+    box-shadow: 0 3px 10px rgba(13, 75, 55, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.fi-btn.fi-color-primary:not(.fi-outlined) > .fi-icon {
+    color: #ffffff !important;
+}
+
+.fi-btn.fi-color-primary:not(.fi-outlined):hover {
+    background-image: linear-gradient(135deg, #1a8361 0%, #0f5740 100%);
+    box-shadow: 0 6px 16px rgba(13, 75, 55, 0.34), inset 0 1px 0 rgba(244, 213, 141, 0.35);
+    transform: translateY(-0.5px);
+}
+
+.fi-btn.fi-color-gray:not(.fi-outlined) {
+    background: linear-gradient(180deg, #ffffff 0%, #f7f9f7 100%);
+    border: 1px solid #c7d4cc;
+    color: #0f241c !important;
+}
+
+.fi-btn.fi-color-gray:not(.fi-outlined) > .fi-icon {
+    color: #0f513c !important;
+}
+
+/* Forms, Labels & High-Contrast Inputs */
+.fi-fo-field-wrp-label label,
+.fi-label,
+.fi-in-entry-wrp-label {
+    color: #0f241c;
+    font-weight: 600;
+}
+
+.fi-input-wrp {
+    border-color: #c2cfc7;
+    background-color: #ffffff;
+    border-radius: 0.625rem;
+}
+
+.fi-input,
+.fi-select-input,
+input,
+select,
+textarea {
+    color: #0f241c;
+}
+
+.fi-input::placeholder,
+input::placeholder,
+textarea::placeholder {
+    color: #64746c;
+}
+
+.fi-checkbox-input {
+    border-color: #3b4d45 !important;
+    border-width: 1.5px !important;
+}
+
+.albarkat-login-form .fi-btn {
+    min-height: 2.875rem;
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+/* Space-efficient Table Search, Inline Above-Content Filters & Compact View Infolists */
+.fi-ta-header-toolbar {
+    padding: 0.75rem 1.25rem;
+    gap: 0.75rem;
+    background: linear-gradient(90deg, #ffffff 0%, #f9fbfa 100%);
+}
+
+.fi-ta-header-toolbar:has(.fi-ta-search-field) > :last-child {
+    margin-inline-start: 0;
+    flex: 1 1 20rem;
+    justify-content: flex-start;
+}
+
+.fi-ta-search-field {
+    width: 100%;
+    max-width: 34rem;
+}
+
+.fi-ta-filters-above-content-ctn {
+    background: linear-gradient(90deg, #f4f8f5 0%, #fbf8f1 100%);
+    border-bottom: 1px solid #d4ddd7;
+    padding: 0.875rem 1.25rem;
+}
+
+.fi-ta-filters-above-content-ctn .fi-ta-filters {
+    gap: 0.75rem;
+}
+
+.fi-ta-filters-above-content-ctn .fi-ta-filters-header {
+    margin-bottom: 0.125rem;
+}
+
+.fi-ta-filters-above-content-ctn .fi-ta-filters-heading {
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #0e3a2b;
+}
+
+.fi-in-compact .fi-in-entry {
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.625rem;
+    background-color: #f8fbf9;
+    border: 1px solid #e4ebe6;
+}

@@ -4,9 +4,12 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Spatie\Activitylog\Models\Concerns\HasActivity;
+use Spatie\Activitylog\Support\LogOptions;
 
 class Invoice extends Model
 {
+    use HasActivity;
     use HasFactory;
 
     protected $fillable = [
@@ -21,6 +24,7 @@ class Invoice extends Model
         'paid_amount',
         'payment_status',
         'notes',
+        'transaction_date',
         'is_cancelled',
         'cancelled_at',
         'cancelled_by',
@@ -30,7 +34,16 @@ class Invoice extends Model
         'total_amount' => 'decimal:2',
         'paid_amount' => 'decimal:2',
         'is_cancelled' => 'boolean',
+        'transaction_date' => 'date',
     ];
+
+    public function getActivitylogOptions(): LogOptions
+    {
+        return LogOptions::defaults()
+            ->logFillable()
+            ->logOnlyDirty()
+            ->dontLogEmptyChanges();
+    }
 
     protected $with = ['fromStore'];
 

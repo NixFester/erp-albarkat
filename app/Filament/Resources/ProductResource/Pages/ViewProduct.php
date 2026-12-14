@@ -1,0 +1,134 @@
+<?php
+
+namespace App\Filament\Resources\ProductResource\Pages;
+
+use App\Filament\Resources\ProductResource;
+use App\Filament\Support\BranchScope;
+use App\Models\ProductVariant;
+use App\Models\Store;
+use Filament\Actions\Action;
+use Filament\Actions\DeleteAction;
+use Filament\Actions\EditAction;
+use Filament\Resources\Pages\ViewRecord;
+use Illuminate\Support\Facades\Auth;
+
+class ViewProduct extends ViewRecord
+{
+    protected static string $resource = ProductResource::class;
+
+    protected string $view = 'filament.products.view-product';
+
+    public ?int $selectedVariantId = null;
+
+    public bool $showAvailabilityModal = false;
+
+    public function getTitle(): string
+    {
+        return $this->record->name ?? 'Detail Karpet';
+    }
+
+    protected function getHeaderActions(): array
+    {
+        return [
+            EditAction::make()
+                ->icon('heroicon-o-pencil-square')
+                ->label('Ubah Karpet'),
+            DeleteAction::make()
+                ->icon('heroicon-o-trash')
+                ->label('Hapus Karpet')
+                ->before(function ($record): void {
+                    $record->deleted_by = Auth::id();
+                    $record->saveQuietly();
+                })
+                ->successRedirectUrl(ProductResource::getUrl()),
+            Action::make('kembali')
+                ->icon('heroicon-o-arrow-left')
+                ->label('Kembali ke Daftar')
+                ->color('gray')
+                ->url(ProductResource::getUrl()),
+        ];
+    }
+
+    public function openAvailability(int $variantId): void
+    {
+        $this->selectedVariantId = $variantId;
+        $this->showAvailabilityModal = true;
+    }
+
+    public function closeAvailability(): void
+    {
+        $this->showAvailabilityModal = false;
+        $this->selectedVariantId = null;
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function getAvailabilityData(): ?array
+    {
+        if (! $this->selectedVariantId) {
+            return null;
+        }
+
+        $variant = ProductVariant::with(['product', 'sizes.inventory.store'])->find($this->selectedVariantId);
+        if (! $variant) {
+            return null;
+        }
+
+        $stores = Store::orderByDesc('is_main')->orderBy('name')->get(['id', 'name', 'code']);
+
+        $sizes = [];
+        foreach ($variant->sizes as $size) {
+            $byStore = [];
+            foreach ($size->inventory as $inv) {
+                $byStore[(int) $inv->store_id] = (int) $inv->qty;
+            }
+            $sizes[] = [
+                'id' => $size->id,
+                'size' => $size->size,
+                'price' => (float) $size->price,
+                'by_store' => $byStore,
+                'total' => array_sum($byStore),
+            ];
+        }
+
+        return [
+            'variant_name' => $variant->name,
+            'product_name' => $variant->product?->name ?? '',
+            'ketebalan' => $variant->ketebalan,
+            'stores' => $stores,
+            'sizes' => $sizes,
+        ];
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function getVariantCards(): array
+    {
+        $effectiveStoreId = BranchScope::effectiveStoreId();
+
+        $this->record->loadMissing([
+            'variants.sizes.inventory' => function ($q) use ($effectiveStoreId) {
+                if ($effectiveStoreId) {
+                    $q->where('store_id', $effectiveStoreId);
+                }
+            },
+        ]);
+
+        return $this->record->variants->map(function ($variant) {
+            return [
+                'id' => $variant->id,
+                'name' => $variant->name,
+                'ketebalan' => $variant->ketebalan,
+                'image_url' => BranchScope::attachmentUrl($variant->image),
+                'sizes' => $variant->sizes->map(fn ($size) => [
+                    'id' => $size->id,
+                    'size' => $size->size,
+                    'price' => (float) $size->price,
+                    'qty' => (int) $size->inventory->sum('qty'),
+                ])->all(),
+            ];
+        })->all();
+    }
+}

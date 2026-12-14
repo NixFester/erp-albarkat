@@ -14,13 +14,22 @@ use App\Models\ProductTransferItem;
 use App\Models\ProductVariant;
 use App\Models\ProductVariantSize;
 use App\Models\Store;
+use App\Services\DocumentNumberService;
+use App\Services\InventoryService;
+use App\Services\UploadService;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 
 class GudangController extends Controller
 {
+    public function __construct(
+        private readonly UploadService $uploadService,
+        private readonly DocumentNumberService $documentNumbers,
+        private readonly InventoryService $inventoryService,
+    ) {}
     public function index(Request $request)
     {
         $store = $request->user()->store;
@@ -798,6 +807,8 @@ class GudangController extends Controller
     // POST /gudang/transfer - handle product transfer between stores
     public function transfer(Request $request)
     {
+        Gate::forUser($request->user())->authorize('create', ProductTransfer::class);
+
         $validated = $request->validate([
             'type' => 'required|in:in,out',
             // Transfer keluar is only ever store-to-store (cabang). Selling to a
@@ -818,6 +829,9 @@ class GudangController extends Controller
         ]);
 
         $fromStoreId = $request->user()->store_id; // Get from current user session
+        if (!$fromStoreId) {
+            return response()->json(['message' => 'Akun Anda tidak terhubung ke cabang toko.'], 422);
+        }
 
         // Check if DB transactions should be used (default to true if not specified)
         $useTransaction = env('DB_TRANS', true);
@@ -830,33 +844,18 @@ class GudangController extends Controller
         }
 
         try {
-            // Get the store information for the store code
-            $fromStore = Store::find($fromStoreId);
-            $storeCode = $fromStore ? $fromStore->code : 'XX'; // Default to 'XX' if store not found
+            $transnumber = $this->documentNumbers->generateTransferNumber($validated['type'], (int) $fromStoreId);
 
-            // Generate transnumber with format: TRF-{IN/OUT}-YYYYMMDDXXXX{STORECODE}
-            $datePrefix = date('Ymd');
-            $typePrefix = 'TRF-' . strtoupper($validated['type']) . '-' . $datePrefix;
-
-            // Get the last transaction number with the same date and type prefix
-            $lastTransfer = ProductTransfer::where('transnumber', 'like', $typePrefix . '%')
-                ->orderBy('id', 'desc')
-                ->first();
-
-            $sequence = 1;
-            if ($lastTransfer) {
-                // Extract the sequence number from the last transnumber (4 digits before store code)
-                $pattern = '/^TRF-' . strtoupper($validated['type']) . '-' . $datePrefix . '(\d{4})/';
-                if (preg_match($pattern, $lastTransfer->transnumber, $matches)) {
-                    $sequence = intval($matches[1]) + 1;
-                }
+            // Validate and mutate inventory strictly before recording transfer items.
+            if ($validated['type'] === 'out') {
+                $this->inventoryService->transferOut((int) $fromStoreId, (int) $validated['to_store_id'], $validated['items']);
+            } else {
+                $this->inventoryService->transferIn((int) $fromStoreId, $validated['items']);
             }
 
-            // Format the sequence with leading zeros (4 digits)
-            $sequenceFormatted = str_pad($sequence, 4, '0', STR_PAD_LEFT);
-
-            // Create the final transnumber: TRF-IN/OUT-YYYYMMDDXXXXSTORECODE
-            $transnumber = $typePrefix . $sequenceFormatted . $storeCode;
+            $transactionAt = $request->filled('transaction_date')
+                ? \Carbon\Carbon::parse($request->transaction_date)->setTimeFrom(now())
+                : now();
 
             $transfer = ProductTransfer::create([
                 'type' => $validated['type'],
@@ -866,12 +865,11 @@ class GudangController extends Controller
                 'to_store_id' => $validated['type'] == 'out' ? ($validated['to_store_id'] ?? null) : $fromStoreId,
                 'user_id' => $request->user()->id,
                 'supplier_name' => $validated['type'] === 'in' ? ($validated['supplier_name'] ?? null) : null,
+                'transaction_date' => $transactionAt->toDateString(),
             ]);
 
-            // Editable transaction date (grids read off created_at). Keep the current
-            // time of day for intra-day ordering; default to now when not provided.
             if ($request->filled('transaction_date')) {
-                $transfer->created_at = \Carbon\Carbon::parse($request->transaction_date)->setTimeFrom(now());
+                $transfer->created_at = $transactionAt;
                 $transfer->save();
             }
 
@@ -897,39 +895,6 @@ class GudangController extends Controller
                     'product_variant_size_id' => $item['product_variant_size_id'],
                     'qty' => $item['qty'],
                 ]);
-
-                // Inventory logic
-                // OUT: move stock from the current store to the destination cabang.
-                if ($validated['type'] === 'out' && $fromStoreId) {
-                    $inv = Inventory::where('store_id', $fromStoreId)
-                        ->where('product_variant_size_id', $item['product_variant_size_id'])
-                        ->first();
-                    if ($inv) {
-                        $inv->qty = max(0, $inv->qty - $item['qty']);
-                        $inv->save();
-                    }
-
-                    if (!empty($validated['to_store_id'])) {
-                        $toStoreId = $validated['to_store_id'];
-                        $invTarget = Inventory::firstOrCreate([
-                            'store_id' => $toStoreId,
-                            'product_variant_size_id' => $item['product_variant_size_id'],
-                        ], [ 'qty' => 0 ]);
-                        $invTarget->qty += $item['qty'];
-                        $invTarget->save();
-                    }
-                }
-
-                // For incoming transfers, always add to the current store
-                if ($validated['type'] === 'in') {
-                    $toStoreId = $fromStoreId;
-                    $inv = Inventory::firstOrCreate([
-                        'store_id' => $toStoreId,
-                        'product_variant_size_id' => $item['product_variant_size_id'],
-                    ], [ 'qty' => 0 ]);
-                    $inv->qty += $item['qty'];
-                    $inv->save();
-                }
             }
 
             // Commit transaction if transactions are being used
@@ -943,6 +908,12 @@ class GudangController extends Controller
                 'transfer_id' => $transfer->id,
                 'transnumber' => $transfer->transnumber
             ]);
+        } catch (\RuntimeException $e) {
+            if ($useTransaction) {
+                DB::rollBack();
+                Log::info('DB transaction rolled back for transfer due to stock validation');
+            }
+            return response()->json(['message' => $e->getMessage()], 422);
         } catch (\Exception $e) {
             // Roll back transaction if transactions are being used
             if ($useTransaction) {
@@ -975,53 +946,9 @@ class GudangController extends Controller
 
         // Handle image upload if present
         $imageUrl = null;
-        $imageCid = null;
         if ($request->hasFile('image')) {
-            $file = $request->file('image');
-            $filename = time() . '_' . $file->getClientOriginalName();
-            $defaultDisk = config('filesystems.default');
-            $useLocal = in_array($defaultDisk, ['local', 'public']);
-
-            if ($useLocal) {
-                $path = $file->storeAs('product-variants', $filename, 'public');
-                $publicBase = rtrim(config('filesystems.disks.public.url'), '/');
-                $imageUrl = $publicBase . '/' . ltrim($path, '/');
-            } else {
-                $path = $file->storeAs('product-variants', $filename, 'filebase');
-                $imageUrl = config('filesystems.disks.filebase.url');
-
-                // Get the CID from Filebase
-                $s3Client = new \Aws\S3\S3Client([
-                    'version' => 'latest',
-                    'region'  => config('filesystems.disks.filebase.region'),
-                    'endpoint' => config('filesystems.disks.filebase.endpoint'),
-                    'use_path_style_endpoint' => config('filesystems.disks.filebase.use_path_style_endpoint'),
-                    'credentials' => [
-                        'key'    => config('filesystems.disks.filebase.key'),
-                        'secret' => config('filesystems.disks.filebase.secret'),
-                    ],
-                ]);
-
-                try {
-                    $result = $s3Client->headObject([
-                        'Bucket' => config('filesystems.disks.filebase.bucket'),
-                        'Key'    => $path,
-                    ]);
-
-                    // The CID is stored in the metadata
-                    $metadata = $result['Metadata'] ?? [];
-                    $imageCid = $metadata['cid'] ?? null;
-
-                    // For Filebase, we can also construct a gateway URL using the CID
-                    if ($imageCid) {
-                        // Create a gateway URL that can be used as an alternative to the S3 URL
-                        $imageUrl = $imageUrl . '/' . $imageCid;
-                    }
-                } catch (\Exception $e) {
-                    // Log the error but continue with the regular S3 URL
-                    \Illuminate\Support\Facades\Log::error('Failed to retrieve CID for uploaded file: ' . $e->getMessage());
-                }
-            }
+            $uploaded = $this->uploadService->store($request->file('image'), 'product-variants');
+            $imageUrl = $uploaded['url'];
         }
 
         $variant = $product->variants()->create([
@@ -1094,19 +1021,9 @@ class GudangController extends Controller
         ];
 
         if ($request->hasFile('image')) {
-            $file = $request->file('image');
-            $filename = time() . '_' . $file->getClientOriginalName();
-            $defaultDisk = config('filesystems.default');
-            $useLocal = in_array($defaultDisk, ['local', 'public']);
-
-            if ($useLocal) {
-                $path = $file->storeAs('product-variants', $filename, 'public');
-                $publicBase = rtrim(config('filesystems.disks.public.url'), '/');
-                $data['image'] = $publicBase . '/' . ltrim($path, '/');
-            } else {
-                $path = $file->storeAs('product-variants', $filename, 'filebase');
-                $data['image'] = config('filesystems.disks.filebase.url');
-            }
+            $this->uploadService->deleteByUrl($variant->image);
+            $uploaded = $this->uploadService->store($request->file('image'), 'product-variants');
+            $data['image'] = $uploaded['url'];
         }
 
         $variant->update($data);
@@ -1397,12 +1314,7 @@ class GudangController extends Controller
     public function updateTransferIn(Request $request, $id)
     {
         $transfer = ProductTransfer::where('type', 'in')->findOrFail($id);
-
-        // Non-main stores may only edit transfers received by their own store.
-        $store = $request->user()->store;
-        if ($store && !$store->is_main && $transfer->to_store_id != $store->id) {
-            abort(403);
-        }
+        Gate::forUser($request->user())->authorize('update', $transfer);
 
         $validated = $request->validate([
             'supplier_name' => 'nullable|string|max:255',
@@ -1494,6 +1406,19 @@ class GudangController extends Controller
         return Inertia::render('gudang/surat-jalan', [
             'suratJalan' => $data['suratJalan'],
         ]);
+    }
+
+    public function downloadSuratJalanPdf(Request $request, $id)
+    {
+        $sourceType = $request->query('source_type', 'transfer');
+        $data = $this->buildSuratJalanData($sourceType, $id);
+        $noSurat = preg_replace('/[^A-Za-z0-9\-_]/', '-', (string) ($data['suratJalan']['no_surat'] ?? $id));
+
+        return Pdf::loadView('pdf.surat-jalan', [
+            'suratJalan' => $data['suratJalan'],
+        ])
+            ->setPaper('a4', 'portrait')
+            ->download("Surat-Jalan-{$noSurat}.pdf");
     }
 
     /**
@@ -1588,9 +1513,13 @@ class GudangController extends Controller
                     $invoice->is_cancelled = true;
                     $invoice->cancelled_at = now();
                     $invoice->cancelled_by = $request->user()->id;
+                    $invoice->product_transfer_id = null;
                     $invoice->save();
 
                     PendingPayment::where('invoice_id', $invoice->id)->delete();
+                } else {
+                    $invoice->product_transfer_id = null;
+                    $invoice->save();
                 }
             } else {
                 foreach ($transfer->items as $item) {
@@ -1615,6 +1544,9 @@ class GudangController extends Controller
                 }
             }
 
+            $transfer->items()->delete();
+            $transfer->deleted_by = $request->user()->id;
+            $transfer->save();
             $transfer->delete();
 
             if ($useTransaction) {
@@ -1640,15 +1572,7 @@ class GudangController extends Controller
 
     private function incrementInventory(int $storeId, int $sizeId, int $qty): void
     {
-        if ($qty <= 0) {
-            return;
-        }
-        $inv = Inventory::firstOrCreate([
-            'store_id' => $storeId,
-            'product_variant_size_id' => $sizeId,
-        ], ['qty' => 0]);
-        $inv->qty += $qty;
-        $inv->save();
+        $this->inventoryService->increment($storeId, $sizeId, $qty);
     }
 
     private function buildSuratJalanData(string $sourceType, $id): array
@@ -1668,9 +1592,15 @@ class GudangController extends Controller
             $date = $invoice->created_at;
             $fromStore = $invoice->fromStore;
             $printItems = $invoice->items->map(fn ($it) => [
-                'name' => $this->composeItemName($it->productVariant?->name, $it->productVariant?->ketebalan, $it->productVariantSize?->size),
+                'name' => $this->composeItemName($it->product?->name),
                 'qty' => $it->qty,
-                'notes' => $this->composeKeterangan($it->product?->name, $it->notes),
+                'notes' => $this->composeKeterangan(
+                    $it->productVariant?->name,
+                    $it->productVariant?->ketebalan,
+                    $it->productVariantSize?->size,
+                    $it->notes,
+                    $it->product?->name
+                ),
             ])->values();
 
             $detail = [
@@ -1727,9 +1657,15 @@ class GudangController extends Controller
             $date = $transfer->created_at;
             $fromStore = $transfer->fromStore;
             $printItems = $transfer->items->map(fn ($it) => [
-                'name' => $this->composeItemName($it->productVariant?->name, $it->productVariant?->ketebalan, $it->productVariantSize?->size),
+                'name' => $this->composeItemName($it->product?->name),
                 'qty' => $it->qty,
-                'notes' => $this->composeKeterangan($it->product?->name, null),
+                'notes' => $this->composeKeterangan(
+                    $it->productVariant?->name,
+                    $it->productVariant?->ketebalan,
+                    $it->productVariantSize?->size,
+                    null,
+                    $it->product?->name
+                ),
             ])->values();
 
             $detail = [
@@ -1792,20 +1728,32 @@ class GudangController extends Controller
         ];
     }
 
-    private function composeItemName($variant, $ketebalan, $size): string
+    private function composeItemName(?string $productName): string
     {
+        return filled($productName) ? $productName : '-';
+    }
+
+    private function composeKeterangan(?string $variant, ?string $ketebalan, ?string $size, ?string $notes = null, ?string $productName = null): string
+    {
+        $cleanVariant = $variant;
+        if (filled($variant) && filled($productName)) {
+            $pattern = '/(?<!\pL)' . preg_quote(trim($productName), '/') . '(?!\pL)/iu';
+            $stripped = preg_replace($pattern, '', $variant);
+            $stripped = preg_replace('/\s{2,}/u', ' ', (string) $stripped);
+            $cleanVariant = trim((string) $stripped, " \t\n\r\0\x0B-\u{2013}\u{2014}/:");
+        }
+
         $parts = array_filter([
-            $variant,
+            $cleanVariant ?: null,
             $ketebalan ? "($ketebalan)" : null,
             $size,
         ]);
 
-        return implode(' - ', $parts);
-    }
+        $lines = [];
+        if ($parts) {
+            $lines[] = implode(' - ', $parts);
+        }
 
-    private function composeKeterangan(?string $product, ?string $notes): string
-    {
-        $lines = ['Merk: ' . ($product ?? '-')];
         if (!empty($notes)) {
             $lines[] = 'Catatan: ' . $notes;
         }

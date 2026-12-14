@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Announcement;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Gate;
 
 class AnnouncementController extends Controller
 {
@@ -19,6 +20,8 @@ class AnnouncementController extends Controller
 
     public function store(Request $request)
     {
+        Gate::forUser($request->user())->authorize('manage', Announcement::class);
+
         $request->validate([
             'title' => 'required|string|max:255',
             'content' => 'required|string',
@@ -37,6 +40,8 @@ class AnnouncementController extends Controller
 
     public function update(Request $request, Announcement $announcement)
     {
+        Gate::forUser($request->user())->authorize('manage', Announcement::class);
+
         $request->validate([
             'title' => 'required|string|max:255',
             'content' => 'required|string',
@@ -53,15 +58,19 @@ class AnnouncementController extends Controller
         return response()->json($announcement->load(['creator', 'updater']));
     }
 
-    public function destroy(Announcement $announcement)
+    public function destroy(Request $request, Announcement $announcement)
     {
+        Gate::forUser($request->user())->authorize('manage', Announcement::class);
+
         $announcement->delete();
 
         return response()->json(['message' => 'Announcement deleted successfully']);
     }
 
-    public function toggleActive(Announcement $announcement)
+    public function toggleActive(Request $request, Announcement $announcement)
     {
+        Gate::forUser($request->user())->authorize('manage', Announcement::class);
+
         $announcement->update([
             'is_active' => !$announcement->is_active,
             'updated_by' => Auth::id(),

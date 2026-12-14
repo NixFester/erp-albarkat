@@ -12,11 +12,17 @@ use App\Models\PendingPayment;
 use App\Models\Product;
 use App\Models\ProductTransfer;
 use App\Models\ProductTransferItem;
+use App\Models\ProductVariantSize;
 use App\Models\Store;
 use App\Models\Announcement;
+use App\Services\DocumentNumberService;
+use App\Services\FraudNotifier;
+use App\Services\InventoryService;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\Rule;
@@ -25,6 +31,11 @@ use Carbon\Carbon;
 
 class SalesController extends Controller
 {
+    public function __construct(
+        private readonly DocumentNumberService $documentNumbers,
+        private readonly InventoryService $inventoryService,
+        private readonly FraudNotifier $fraudNotifier,
+    ) {}
     /**
      * Display the sales dashboard
      */
@@ -336,6 +347,8 @@ class SalesController extends Controller
      */
     public function store(Request $request)
     {
+        Gate::forUser($request->user())->authorize('create', Invoice::class);
+
         $request->validate([
                 'customer_name' => 'required|string|max:255',
                 'customer_phone' => 'nullable|string|max:20',
@@ -384,20 +397,23 @@ class SalesController extends Controller
 
         try {
             $fromStoreId = $request->from_store_id;
+            $user = $request->user();
+            if ($user->role === 'admin_toko' && !$user->store?->is_main && (int) $fromStoreId !== (int) $user->store_id) {
+                abort(403, 'Anda hanya dapat membuat invoice untuk cabang Anda sendiri.');
+            }
 
-            // Editable transaction date: the whole app reads dates off created_at,
-            // so stamp the invoice + its transfer + payment with the chosen date
-            // (keeping the current time of day for intra-day ordering). Defaults to now.
+            // Editable transaction date: keep created_at untouched when possible
+            // for legacy parity while storing explicit transaction_date for audit.
             $transactionAt = $request->filled('transaction_date')
                 ? \Carbon\Carbon::parse($request->transaction_date)->setTimeFrom(now())
                 : now();
 
             // Deduct the sold items from the seller store's inventory.
-            $this->updateInventory($fromStoreId, $request->items);
+            $this->inventoryService->deduct((int) $fromStoreId, $request->items);
 
             // Create invoice number: YYYYMMDD + 4DIGIT + STORE CODE
             $invoice = Invoice::create([
-                'invoice_number' => $this->generateInvoiceNumber($fromStoreId, $transactionAt),
+                'invoice_number' => $this->documentNumbers->generateInvoiceNumber((int) $fromStoreId, $transactionAt),
                 'user_id' => Auth::id(),
                 'from_store_id' => $fromStoreId,
                 'customer_name' => $request->customer_name,
@@ -407,6 +423,7 @@ class SalesController extends Controller
                 'paid_amount' => $totalPayment,
                 'payment_status' => $paymentStatus,
                 'notes' => $request->notes,
+                'transaction_date' => $transactionAt->toDateString(),
             ]);
 
             // Every sale automatically produces a transfer keluar (out → customer)
@@ -415,11 +432,12 @@ class SalesController extends Controller
                 'type' => 'out',
                 'destination_type' => 'customer',
                 'from_store_id' => $fromStoreId,
-                'transnumber' => $this->generateTransferNumber($fromStoreId),
+                'transnumber' => $this->documentNumbers->generateTransferNumber('out', (int) $fromStoreId),
                 'user_id' => Auth::id(),
                 'customer_name' => $request->customer_name,
                 'customer_phone' => $request->customer_phone,
                 'customer_address' => $request->customer_address,
+                'transaction_date' => $transactionAt->toDateString(),
             ]);
             $productTransfer->created_at = $transactionAt;
             $productTransfer->save();
@@ -428,9 +446,30 @@ class SalesController extends Controller
             $invoice->created_at = $transactionAt;
             $invoice->save();
 
+            $discountedItems = [];
+            $sizePrices = ProductVariantSize::with('variant.product')
+                ->whereIn('id', collect($request->items)->pluck('product_variant_size_id')->unique())
+                ->get()
+                ->keyBy('id');
+
             // Process items: create the invoice item and a matching transfer item.
             foreach ($request->items as $item) {
                 $subtotal = $item['qty'] * $item['price'];
+                $size = $sizePrices->get((int) $item['product_variant_size_id']);
+                $catalogPrice = $size?->price !== null ? (float) $size->price : null;
+
+                if ($catalogPrice !== null && (float) $item['price'] < $catalogPrice) {
+                    $label = implode(' - ', array_filter([
+                        $size?->variant?->product?->name,
+                        $size?->variant?->name,
+                        $size?->size,
+                    ]));
+                    $discountedItems[] = [
+                        'name' => $label ?: ('Item #' . $item['product_variant_size_id']),
+                        'catalog_price' => $catalogPrice,
+                        'sold_price' => (float) $item['price'],
+                    ];
+                }
 
                 $invoiceItem = InvoiceItem::create([
                     'invoice_id' => $invoice->id,
@@ -439,6 +478,7 @@ class SalesController extends Controller
                     'product_variant_size_id' => $item['product_variant_size_id'],
                     'qty' => $item['qty'],
                     'price' => $item['price'],
+                    'catalog_price' => $catalogPrice,
                     'subtotal' => $subtotal,
                     'notes' => $item['notes'] ?? null,
                 ]);
@@ -474,6 +514,14 @@ class SalesController extends Controller
             if ($useTransaction) {
                 DB::commit();
                 Log::info('DB transaction committed successfully for invoice creation');
+            }
+
+            if (!empty($discountedItems)) {
+                $this->fraudNotifier->notifyPriceBelowCatalog($invoice->load('fromStore'), $discountedItems, $request->user());
+            }
+
+            if ($request->filled('transaction_date') && $transactionAt->toDateString() !== now()->toDateString()) {
+                $this->fraudNotifier->notifyBackdatedTransaction('Penjualan', $invoice->invoice_number, $transactionAt->toDateString(), $request->user());
             }
 
             return redirect()->route('sales.show', $invoice->id)
@@ -543,11 +591,35 @@ class SalesController extends Controller
     }
 
     /**
+     * Public PDF download for signed invoice link
+     */
+    public function downloadPdf($id)
+    {
+        $invoice = Invoice::with([
+            'items.product',
+            'items.productVariant',
+            'items.productVariantSize',
+            'payments.paymentMethod',
+            'productTransfer.fromStore',
+            'fromStore',
+        ])->findOrFail($id);
+
+        $safeNumber = preg_replace('/[^A-Za-z0-9\-_]/', '-', (string) $invoice->invoice_number);
+
+        return Pdf::loadView('pdf.invoice', [
+            'invoice' => $invoice,
+        ])
+            ->setPaper('a4', 'portrait')
+            ->download("Invoice-{$safeNumber}.pdf");
+    }
+
+    /**
      * Add payment to an existing invoice
      */
     public function addPayment(Request $request, $id)
     {
         $invoice = Invoice::findOrFail($id);
+        Gate::forUser($request->user())->authorize('addPayment', $invoice);
 
         // Check if invoice is cancelled
         if ($invoice->is_cancelled) {
@@ -669,106 +741,6 @@ class SalesController extends Controller
     }
 
     /**
-     * Update inventory after invoice creation
-     */
-    private function updateInventory($storeId, $items)
-    {
-        foreach ($items as $item) {
-            // Find the inventory record for this product variant size in this store
-            $inventory = DB::table('inventories')
-                ->where('store_id', $storeId)
-                ->where('product_variant_size_id', $item['product_variant_size_id'])
-                ->first();
-
-            if (!$inventory) {
-                throw new \Exception("Inventory record not found for product in store");
-            }
-
-            // Check if there's enough stock
-            if ($inventory->qty < $item['qty']) {
-                throw new \Exception("Not enough stock for product: " . ($item['product_name'] ?? 'Unknown product'));
-            }
-
-            // Update the inventory
-            DB::table('inventories')
-                ->where('store_id', $storeId)
-                ->where('product_variant_size_id', $item['product_variant_size_id'])
-                ->decrement('qty', $item['qty']);
-        }
-    }
-
-    /**
-     * Generate invoice number: YYYYMMDD + 4DIGIT sequence per store per day + STORE CODE
-     * Example: 202508240001FT
-     */
-    private function generateInvoiceNumber($fromStoreId, ?Carbon $date = null): string
-    {
-        // Number is scoped to the transaction date (not the entry date): datePart and
-        // the daily sequence are both derived from $date, so a backdated sale gets the
-        // next number for that date.
-        $date = $date ? $date->copy()->startOfDay() : Carbon::today();
-        $datePart = $date->format('Ymd');
-        $store = $fromStoreId ? Store::find($fromStoreId) : null;
-        $code = $store && $store->code ? strtoupper($store->code) : 'NA';
-        // Get current max sequence for the transaction date and store (based on existing invoices linked to transfers of that store)
-        $seq = 1;
-        $max = Invoice::query()
-            ->join('product_transfers', 'product_transfers.id', '=', 'invoices.product_transfer_id')
-            ->whereDate('invoices.created_at', $date)
-            ->when($fromStoreId, fn ($q) => $q->where('product_transfers.from_store_id', $fromStoreId))
-            ->orderByDesc('invoices.id')
-            ->value('invoices.invoice_number');
-        if ($max && str_starts_with($max, $datePart)) {
-            // Extract 4-digit segment before code
-            $tail = substr($max, 8); // remaining part
-            $digits = substr($tail, 0, 4);
-            if (ctype_digit($digits)) {
-                $seq = (int)$digits + 1;
-            }
-        } else {
-            // Fallback: try to find by pattern including the store code (exactly 4 chars before code)
-            $pattern = $datePart . '____' . $code; // underscores for 4 chars
-            $maxLike = Invoice::where('invoice_number', 'like', $pattern . '%')
-                ->orderByDesc('id')
-                ->value('invoice_number');
-            if ($maxLike && str_starts_with($maxLike, $datePart)) {
-                $tail = substr($maxLike, 8);
-                $digits = substr($tail, 0, 4);
-                if (ctype_digit($digits)) {
-                    $seq = (int)$digits + 1;
-                }
-            }
-        }
-        $seqPart = str_pad((string)$seq, 4, '0', STR_PAD_LEFT);
-        return $datePart . $seqPart . $code;
-    }
-
-    /**
-     * Generate the transfer number for a sale-generated "transfer keluar".
-     * Format: TRF-OUT-YYYYMMDD{4-digit sequence per day}{STORE CODE}
-     * Mirrors GudangController's manual transfer numbering so both appear
-     * consistently in the "Barang Keluar" log.
-     */
-    private function generateTransferNumber($fromStoreId): string
-    {
-        $store = $fromStoreId ? Store::find($fromStoreId) : null;
-        $storeCode = $store && $store->code ? strtoupper($store->code) : 'XX';
-        $datePrefix = date('Ymd');
-        $typePrefix = 'TRF-OUT-' . $datePrefix;
-
-        $last = ProductTransfer::where('transnumber', 'like', $typePrefix . '%')
-            ->orderBy('id', 'desc')
-            ->first();
-
-        $sequence = 1;
-        if ($last && preg_match('/^TRF-OUT-' . $datePrefix . '(\d{4})/', $last->transnumber, $m)) {
-            $sequence = intval($m[1]) + 1;
-        }
-
-        return $typePrefix . str_pad((string) $sequence, 4, '0', STR_PAD_LEFT) . $storeCode;
-    }
-
-    /**
      * Generate sales report
      */
     public function report(Request $request)
@@ -858,6 +830,8 @@ class SalesController extends Controller
      */
     public function storeBulk(Request $request)
     {
+        Gate::forUser($request->user())->authorize('create', Invoice::class);
+
         $request->validate([
             'invoices' => 'required|array|min:1',
             'invoices.*.customer_name' => 'required|string|max:255',
@@ -895,6 +869,11 @@ class SalesController extends Controller
             }
 
             try {
+                $user = $request->user();
+                if ($user->role === 'admin_toko' && !$user->store?->is_main && (int) $invoiceData['from_store_id'] !== (int) $user->store_id) {
+                    abort(403, 'Anda hanya dapat membuat invoice untuk cabang Anda sendiri.');
+                }
+
                 $totalAmount = collect($invoiceData['items'])->sum(function ($item) {
                     return $item['qty'] * $item['price'];
                 });
@@ -911,12 +890,15 @@ class SalesController extends Controller
                 }
 
                 // Update inventory first
-                $this->updateInventory($invoiceData['from_store_id'], $invoiceData['items']);
+                $this->inventoryService->deduct((int) $invoiceData['from_store_id'], $invoiceData['items']);
 
                 // Create invoice
                 $invoice = Invoice::create([
-                    'invoice_number' => $this->generateInvoiceNumber($invoiceData['from_store_id'] ?? null),
+                    'invoice_number' => $this->documentNumbers->generateInvoiceNumber(
+                        isset($invoiceData['from_store_id']) ? (int) $invoiceData['from_store_id'] : null
+                    ),
                     'user_id' => Auth::id(),
+                    'from_store_id' => $invoiceData['from_store_id'],
                     'customer_name' => $invoiceData['customer_name'],
                     'customer_phone' => $invoiceData['customer_phone'] ?? null,
                     'customer_address' => $invoiceData['customer_address'] ?? null,
@@ -924,6 +906,7 @@ class SalesController extends Controller
                     'paid_amount' => $totalPayment,
                     'payment_status' => $paymentStatus,
                     'notes' => $invoiceData['notes'] ?? null,
+                    'transaction_date' => now()->toDateString(),
                 ]);
 
                 // Create product transfer
@@ -931,20 +914,42 @@ class SalesController extends Controller
                     'type' => 'out',
                     'destination_type' => 'customer',
                     'from_store_id' => $invoiceData['from_store_id'],
-                    'transnumber' => $this->generateTransferNumber($invoiceData['from_store_id']),
+                    'transnumber' => $this->documentNumbers->generateTransferNumber('out', (int) $invoiceData['from_store_id']),
                     'user_id' => Auth::id(),
                     'customer_name' => $invoiceData['customer_name'],
                     'customer_phone' => $invoiceData['customer_phone'] ?? null,
                     'customer_address' => $invoiceData['customer_address'] ?? null,
+                    'transaction_date' => now()->toDateString(),
                 ]);
 
                 // Update invoice with the transfer
                 $invoice->product_transfer_id = $productTransfer->id;
                 $invoice->save();
 
+                $discountedItems = [];
+                $sizePrices = ProductVariantSize::with('variant.product')
+                    ->whereIn('id', collect($invoiceData['items'])->pluck('product_variant_size_id')->unique())
+                    ->get()
+                    ->keyBy('id');
+
                 // Process items
                 foreach ($invoiceData['items'] as $item) {
                     $subtotal = $item['qty'] * $item['price'];
+                    $size = $sizePrices->get((int) $item['product_variant_size_id']);
+                    $catalogPrice = $size?->price !== null ? (float) $size->price : null;
+
+                    if ($catalogPrice !== null && (float) $item['price'] < $catalogPrice) {
+                        $label = implode(' - ', array_filter([
+                            $size?->variant?->product?->name,
+                            $size?->variant?->name,
+                            $size?->size,
+                        ]));
+                        $discountedItems[] = [
+                            'name' => $label ?: ('Item #' . $item['product_variant_size_id']),
+                            'catalog_price' => $catalogPrice,
+                            'sold_price' => (float) $item['price'],
+                        ];
+                    }
 
                     // Create invoice item
                     $invoiceItem = InvoiceItem::create([
@@ -954,6 +959,7 @@ class SalesController extends Controller
                         'product_variant_size_id' => $item['product_variant_size_id'],
                         'qty' => $item['qty'],
                         'price' => $item['price'],
+                        'catalog_price' => $catalogPrice,
                         'subtotal' => $subtotal,
                     ]);
 
@@ -989,6 +995,10 @@ class SalesController extends Controller
                     Log::info('DB transaction committed successfully for bulk invoice creation');
                 }
 
+                if (!empty($discountedItems)) {
+                    $this->fraudNotifier->notifyPriceBelowCatalog($invoice->load('fromStore'), $discountedItems, $request->user());
+                }
+
                 $results['success'][] = [
                     'invoice_id' => $invoice->id,
                     'invoice_number' => $invoice->invoice_number,
@@ -1016,12 +1026,15 @@ class SalesController extends Controller
     /**
      * Cancel an invoice and restore inventory
      */
-    public function cancel($id)
+    public function cancel(Request $request, $id)
     {
         $invoice = Invoice::with([
             'items.productVariantSize',
-            'productTransfer'
+            'productTransfer',
+            'fromStore',
         ])->findOrFail($id);
+
+        Gate::forUser($request->user())->authorize('cancel', $invoice);
 
         // Check if invoice is already cancelled
         if ($invoice->is_cancelled ?? false) {
@@ -1047,12 +1060,7 @@ class SalesController extends Controller
             }
 
             // Restore inventory for each item
-            foreach ($invoice->items as $item) {
-                DB::table('inventories')
-                    ->where('store_id', $storeId)
-                    ->where('product_variant_size_id', $item->product_variant_size_id)
-                    ->increment('qty', $item->qty);
-            }
+            $this->inventoryService->restoreItems((int) $storeId, $invoice->items);
 
             // Mark invoice as cancelled
             $invoice->is_cancelled = true;
@@ -1068,6 +1076,8 @@ class SalesController extends Controller
                 DB::commit();
                 Log::info('DB transaction committed successfully for invoice cancellation');
             }
+
+            $this->fraudNotifier->notifyInvoiceCancelled($invoice, $request->user());
 
             return redirect()->route('sales.index')
                 ->with('success', 'Invoice has been cancelled successfully');
@@ -1101,66 +1111,59 @@ class SalesController extends Controller
             $endDate = now()->endOfMonth()->format('Y-m-d');
         }
 
-        // Build base query for invoices
-        $baseQuery = Invoice::with(['items', 'productTransfer.fromStore'])
-            ->where('is_cancelled', false);
+        $effectiveStoreId = ($userStore && !$userStore->is_main)
+            ? $userStore->id
+            : ($storeId ? (int) $storeId : null);
 
-        // Apply store filter based on user permissions
-        if ($userStore && !$userStore->is_main) {
-            // Non-main store users can only see their own store's invoices
-            $baseQuery->whereHas('productTransfer', function ($q) use ($userStore) {
-                $q->where('from_store_id', $userStore->id);
-            });
-        } else {
-            // Main store users can filter by store
-            if ($storeId) {
-                $baseQuery->whereHas('productTransfer', function ($q) use ($storeId) {
-                    $q->where('from_store_id', $storeId);
-                });
-            }
-        }
+        $applyStatsFilters = function ($q) use ($effectiveStoreId, $startDate, $endDate) {
+            $q->leftJoin('product_transfers', 'invoices.product_transfer_id', '=', 'product_transfers.id')
+                ->where('invoices.is_cancelled', false)
+                ->when($effectiveStoreId, function ($sq) use ($effectiveStoreId) {
+                    $sq->where(function ($sub) use ($effectiveStoreId) {
+                        $sub->where('product_transfers.from_store_id', $effectiveStoreId)
+                            ->orWhere('invoices.from_store_id', $effectiveStoreId);
+                    });
+                })
+                ->when($startDate, fn ($sq) => $sq->whereDate('invoices.created_at', '>=', $startDate))
+                ->when($endDate, fn ($sq) => $sq->whereDate('invoices.created_at', '<=', $endDate));
+        };
 
-        // Apply date filters
-        if ($startDate) {
-            $baseQuery->whereDate('created_at', '>=', $startDate);
-        }
-
-        if ($endDate) {
-            $baseQuery->whereDate('created_at', '<=', $endDate);
-        }
-
-        // Get daily statistics
-        $dailyStats = DB::table('invoices')
+        // Aggregate invoice amounts separately from invoice_items so multi-item
+        // invoices are never multiplied by the item join.
+        $amountsQuery = DB::table('invoices')
             ->select(
                 DB::raw('DATE(invoices.created_at) as date'),
-                DB::raw('SUM(invoice_items.qty) as total_qty'),
                 DB::raw('SUM(invoices.total_amount) as total_amount'),
-                DB::raw('COUNT(DISTINCT invoices.id) as invoice_count')
-            )
-            ->join('invoice_items', 'invoices.id', '=', 'invoice_items.invoice_id')
-            ->where('invoices.is_cancelled', false);
-
-        // Apply store filter for daily stats
-        if ($userStore && !$userStore->is_main) {
-            $dailyStats->join('product_transfers', 'invoices.product_transfer_id', '=', 'product_transfers.id')
-                ->where('product_transfers.from_store_id', $userStore->id);
-        } elseif ($storeId) {
-            $dailyStats->join('product_transfers', 'invoices.product_transfer_id', '=', 'product_transfers.id')
-                ->where('product_transfers.from_store_id', $storeId);
-        }
-
-        if ($startDate) {
-            $dailyStats->whereDate('invoices.created_at', '>=', $startDate);
-        }
-
-        if ($endDate) {
-            $dailyStats->whereDate('invoices.created_at', '<=', $endDate);
-        }
-
-        $dailyStats = $dailyStats
+                DB::raw('COUNT(invoices.id) as invoice_count')
+            );
+        $applyStatsFilters($amountsQuery);
+        $dailyAmounts = $amountsQuery
             ->groupBy(DB::raw('DATE(invoices.created_at)'))
             ->orderBy('date')
-            ->get();
+            ->get()
+            ->keyBy('date');
+
+        $qtysQuery = DB::table('invoices')
+            ->join('invoice_items', 'invoices.id', '=', 'invoice_items.invoice_id')
+            ->select(
+                DB::raw('DATE(invoices.created_at) as date'),
+                DB::raw('SUM(invoice_items.qty) as total_qty')
+            );
+        $applyStatsFilters($qtysQuery);
+        $dailyQtys = $qtysQuery
+            ->groupBy(DB::raw('DATE(invoices.created_at)'))
+            ->orderBy('date')
+            ->get()
+            ->keyBy('date');
+
+        $dailyStats = $dailyAmounts->map(function ($row, $date) use ($dailyQtys) {
+            return (object) [
+                'date' => $date,
+                'total_qty' => (int) ($dailyQtys[$date]->total_qty ?? 0),
+                'total_amount' => (float) $row->total_amount,
+                'invoice_count' => (int) $row->invoice_count,
+            ];
+        })->values();
 
         // Get stores list for filter (only for main store users)
         $stores = [];

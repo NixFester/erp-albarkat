@@ -4,9 +4,12 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Spatie\Activitylog\Models\Concerns\HasActivity;
+use Spatie\Activitylog\Support\LogOptions;
 
 class Store extends Model
 {
+    use HasActivity;
     use HasFactory;
 
     protected $fillable = [
@@ -19,6 +22,19 @@ class Store extends Model
     'fax',
     'website'
     ];
+
+    public function getActivitylogOptions(): LogOptions
+    {
+        return LogOptions::defaults()
+            ->logFillable()
+            ->logOnlyDirty()
+            ->dontLogEmptyChanges();
+    }
+
+    public function users()
+    {
+        return $this->hasMany(User::class);
+    }
 
     public function products()
     {

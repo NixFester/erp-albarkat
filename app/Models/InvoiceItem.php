@@ -16,9 +16,16 @@ class InvoiceItem extends Model
         'product_variant_size_id',
         'qty',
         'price',
+        'catalog_price',
         'subtotal',
-    'notes',
+        'notes',
         'product_transfer_item_id',
+    ];
+
+    protected $casts = [
+        'price' => 'decimal:2',
+        'catalog_price' => 'decimal:2',
+        'subtotal' => 'decimal:2',
     ];
 
     // Relationships

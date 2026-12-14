@@ -4,10 +4,16 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use Spatie\Activitylog\Models\Concerns\HasActivity;
+use Spatie\Activitylog\Support\LogOptions;
 
 class ProductTransfer extends Model
 {
+    use HasActivity;
     use HasFactory;
+    use SoftDeletes;
+
     protected $fillable = [
         'type',
         'transnumber',
@@ -19,7 +25,28 @@ class ProductTransfer extends Model
         'customer_phone',
         'customer_address',
         'supplier_name',
+        'transaction_date',
+        'status',
+        'confirmed_by',
+        'confirmed_at',
+        'cancelled_by',
+        'cancelled_at',
+        'deleted_by',
     ];
+
+    protected $casts = [
+        'transaction_date' => 'date',
+        'confirmed_at' => 'datetime',
+        'cancelled_at' => 'datetime',
+    ];
+
+    public function getActivitylogOptions(): LogOptions
+    {
+        return LogOptions::defaults()
+            ->logFillable()
+            ->logOnlyDirty()
+            ->dontLogEmptyChanges();
+    }
 
     public function items()
     {
@@ -46,5 +73,20 @@ class ProductTransfer extends Model
     public function invoice()
     {
         return $this->hasOne(Invoice::class);
+    }
+
+    public function confirmedBy()
+    {
+        return $this->belongsTo(User::class, 'confirmed_by');
+    }
+
+    public function cancelledBy()
+    {
+        return $this->belongsTo(User::class, 'cancelled_by');
+    }
+
+    public function deletedBy()
+    {
+        return $this->belongsTo(User::class, 'deleted_by');
     }
 }

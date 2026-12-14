@@ -4,10 +4,15 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use Spatie\Activitylog\Models\Concerns\HasActivity;
+use Spatie\Activitylog\Support\LogOptions;
 
 class Expense extends Model
 {
+    use HasActivity;
     use HasFactory;
+    use SoftDeletes;
 
     protected $fillable = [
         'store_id',
@@ -16,8 +21,24 @@ class Expense extends Model
         'description_lookup_id',
         'attachment_path',
         'total',
+        'is_personal',
         'notes',
+        'transaction_date',
+        'deleted_by',
     ];
+
+    protected $casts = [
+        'transaction_date' => 'date',
+        'is_personal' => 'boolean',
+    ];
+
+    public function getActivitylogOptions(): LogOptions
+    {
+        return LogOptions::defaults()
+            ->logFillable()
+            ->logOnlyDirty()
+            ->dontLogEmptyChanges();
+    }
 
     public function store()
     {
@@ -27,5 +48,10 @@ class Expense extends Model
     public function user()
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function deletedBy()
+    {
+        return $this->belongsTo(User::class, 'deleted_by');
     }
 }

@@ -4,10 +4,15 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use Spatie\Activitylog\Models\Concerns\HasActivity;
+use Spatie\Activitylog\Support\LogOptions;
 
 class PendingPayment extends Model
 {
+    use HasActivity;
     use HasFactory;
+    use SoftDeletes;
 
     protected $fillable = [
         'store_id',
@@ -19,7 +24,21 @@ class PendingPayment extends Model
         'attachment_path',
         'amount',
         'notes',
+        'transaction_date',
+        'deleted_by',
     ];
+
+    protected $casts = [
+        'transaction_date' => 'date',
+    ];
+
+    public function getActivitylogOptions(): LogOptions
+    {
+        return LogOptions::defaults()
+            ->logFillable()
+            ->logOnlyDirty()
+            ->dontLogEmptyChanges();
+    }
 
     public function store()
     {
@@ -34,5 +53,10 @@ class PendingPayment extends Model
     public function invoice()
     {
         return $this->belongsTo(Invoice::class);
+    }
+
+    public function deletedBy()
+    {
+        return $this->belongsTo(User::class, 'deleted_by');
     }
 }

@@ -43,3 +43,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 Route::get('/gudang/surat-jalan/{id}/print', [GudangController::class, 'printSuratJalan'])
     ->name('gudang.surat-jalan.print')
     ->middleware('signed');
+
+Route::get('/gudang/surat-jalan/{id}/pdf', [GudangController::class, 'downloadSuratJalanPdf'])
+    ->name('gudang.surat-jalan.pdf')
+    ->middleware('signed');

@@ -2,22 +2,27 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\CashTransfer;
 use App\Models\Expense;
 use App\Models\Invoice;
 use App\Models\InvoicePayment;
 use App\Models\PendingPayment;
 use App\Models\FinanceLookup;
 use App\Models\Store;
+use App\Services\FraudNotifier;
+use App\Services\UploadService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 
 class FinanceController extends Controller
 {
+    public function __construct(
+        private readonly UploadService $uploadService,
+        private readonly FraudNotifier $fraudNotifier,
+    ) {}
     /**
      * Build the neraca query (income + expense union ordered by time).
      */
@@ -54,6 +59,7 @@ class FinanceController extends Controller
             DB::raw('expenses.total as keluar')
         )
             ->leftJoin('finance_lookups as el', 'el.id', '=', 'expenses.description_lookup_id')
+            ->where('expenses.is_personal', false)
             ->when($effectiveStoreId, function ($q) use ($effectiveStoreId) {
                 $q->where('expenses.store_id', $effectiveStoreId);
             })
@@ -61,6 +67,39 @@ class FinanceController extends Controller
 
         // Union and order by time (wrap in subquery to ensure ordering applies)
         $union = $income->unionAll($expenses);
+
+        if ($effectiveStoreId) {
+            $cashIn = CashTransfer::select(
+                DB::raw('COALESCE(cash_transfers.transaction_date, cash_transfers.created_at) as waktu'),
+                DB::raw('cash_transfers.transfer_number as no_bukti'),
+                DB::raw("CONCAT('Terima Cash dari ', COALESCE(fs.name, '-')) as deskripsi"),
+                DB::raw("COALESCE(cash_transfers.notes, 'Kirim Cash Antar Cabang') as keterangan"),
+                DB::raw('cash_transfers.amount as masuk'),
+                DB::raw('0 as keluar')
+            )
+                ->leftJoin('stores as fs', 'fs.id', '=', 'cash_transfers.from_store_id')
+                ->where('cash_transfers.status', 'confirmed')
+                ->where('cash_transfers.to_store_id', $effectiveStoreId)
+                ->whereDate('cash_transfers.transaction_date', '>=', $startDate)
+                ->whereDate('cash_transfers.transaction_date', '<=', $endDate);
+
+            $cashOut = CashTransfer::select(
+                DB::raw('COALESCE(cash_transfers.transaction_date, cash_transfers.created_at) as waktu'),
+                DB::raw('cash_transfers.transfer_number as no_bukti'),
+                DB::raw("CONCAT('Kirim Cash ke ', COALESCE(ts.name, '-')) as deskripsi"),
+                DB::raw("COALESCE(cash_transfers.notes, 'Kirim Cash Antar Cabang') as keterangan"),
+                DB::raw('0 as masuk'),
+                DB::raw('cash_transfers.amount as keluar')
+            )
+                ->leftJoin('stores as ts', 'ts.id', '=', 'cash_transfers.to_store_id')
+                ->where('cash_transfers.status', 'confirmed')
+                ->where('cash_transfers.from_store_id', $effectiveStoreId)
+                ->whereDate('cash_transfers.transaction_date', '>=', $startDate)
+                ->whereDate('cash_transfers.transaction_date', '<=', $endDate);
+
+            $union = $union->unionAll($cashIn)->unionAll($cashOut);
+        }
+
         return DB::query()->fromSub($union, 't')->orderBy('waktu', 'asc')->get();
     }
 
@@ -77,14 +116,31 @@ class FinanceController extends Controller
                         ->orWhere('invoices.from_store_id', $effectiveStoreId);
                 });
             })
+            ->where('invoices.is_cancelled', false)
             ->where('invoice_payments.created_at', '<', "$startDate 00:00:00")
             ->sum('invoice_payments.amount');
 
-        $priorExpense = Expense::when($effectiveStoreId, function ($q) use ($effectiveStoreId) {
+        $priorExpense = Expense::where('expenses.is_personal', false)
+            ->when($effectiveStoreId, function ($q) use ($effectiveStoreId) {
                 $q->where('expenses.store_id', $effectiveStoreId);
             })
             ->where('expenses.created_at', '<', "$startDate 00:00:00")
             ->sum('expenses.total');
+
+        if ($effectiveStoreId) {
+            $priorCashIn = CashTransfer::where('status', 'confirmed')
+                ->where('to_store_id', $effectiveStoreId)
+                ->whereDate('transaction_date', '<', $startDate)
+                ->sum('amount');
+
+            $priorCashOut = CashTransfer::where('status', 'confirmed')
+                ->where('from_store_id', $effectiveStoreId)
+                ->whereDate('transaction_date', '<', $startDate)
+                ->sum('amount');
+
+            $priorIncome = (float) $priorIncome + (float) $priorCashIn;
+            $priorExpense = (float) $priorExpense + (float) $priorCashOut;
+        }
 
         return (float) ($priorIncome - $priorExpense);
     }
@@ -186,11 +242,14 @@ class FinanceController extends Controller
 
         $effectiveStoreId = $filterStoreId ? (int) $filterStoreId : (($store && !$store->is_main) ? $store->id : null);
 
-        // Derived Utang rows from unpaid invoices (negative ids in UI - not required here)
-        $utangInvoices = Invoice::query()
+        // Derived Piutang rows from unpaid customer invoices
+        $piutangInvoices = Invoice::query()
             ->leftJoin('product_transfers', 'product_transfers.id', '=', 'invoices.product_transfer_id')
             ->when($effectiveStoreId, function ($q) use ($effectiveStoreId) {
-                $q->where('product_transfers.from_store_id', $effectiveStoreId);
+                $q->where(function ($subQuery) use ($effectiveStoreId) {
+                    $subQuery->where('product_transfers.from_store_id', $effectiveStoreId)
+                        ->orWhere('invoices.from_store_id', $effectiveStoreId);
+                });
             })
             ->whereColumn('invoices.paid_amount', '<', 'invoices.total_amount')
             ->where('invoices.is_cancelled', false)
@@ -199,8 +258,8 @@ class FinanceController extends Controller
                 DB::raw('invoices.created_at as waktu'),
                 DB::raw("CONCAT(invoices.invoice_number, ' - ', COALESCE(invoices.customer_name, '')) as deskripsi"),
                 DB::raw("'' as keterangan"),
-                DB::raw('(invoices.total_amount - invoices.paid_amount) as utang'),
-                DB::raw('0 as piutang'),
+                DB::raw('0 as utang'),
+                DB::raw('(invoices.total_amount - invoices.paid_amount) as piutang'),
             ]);
 
         // Manual Utang from pending_payments
@@ -236,7 +295,7 @@ class FinanceController extends Controller
             ]);
 
         // Union all pending rows
-        $union = $utangInvoices->unionAll($manualUtang)->unionAll($manualPiutang);
+        $union = $piutangInvoices->unionAll($manualUtang)->unionAll($manualPiutang);
         $rows = DB::query()->fromSub($union, 't')->orderBy('waktu', 'asc')->get();
 
         $filename = 'pending_' . $startDate . '_to_' . $endDate . '.csv';
@@ -306,6 +365,7 @@ class FinanceController extends Controller
         $expenses = Expense::query()
             ->leftJoin('stores', 'stores.id', '=', 'expenses.store_id')
             ->leftJoin('finance_lookups as el', 'el.id', '=', 'expenses.description_lookup_id')
+            ->where('expenses.is_personal', false)
             ->when($effectiveStoreId, function ($q) use ($effectiveStoreId) {
                 $q->where('expenses.store_id', $effectiveStoreId);
             })
@@ -316,37 +376,8 @@ class FinanceController extends Controller
             ->select('expenses.*', DB::raw('stores.name as store_name'), DB::raw('COALESCE(el.name, expenses.description) as description'))
             ->get();
 
-        // Uang Pending (Utang): derive from unpaid invoices (total_amount > paid_amount)
-        $utangInvoices = Invoice::query()
-            ->leftJoin('product_transfers', 'product_transfers.id', '=', 'invoices.product_transfer_id')
-            ->leftJoin('stores as transfer_stores', 'transfer_stores.id', '=', 'product_transfers.from_store_id')
-            ->leftJoin('stores as direct_stores', 'direct_stores.id', '=', 'invoices.from_store_id')
-            ->whereColumn('invoices.paid_amount', '<', 'invoices.total_amount')
-            ->where('invoices.is_cancelled', false)
-            ->when($effectiveStoreId, function ($q) use ($effectiveStoreId) {
-                $q->where(function ($subQuery) use ($effectiveStoreId) {
-                    $subQuery->where('product_transfers.from_store_id', $effectiveStoreId)
-                        ->orWhere('invoices.from_store_id', $effectiveStoreId);
-                });
-            })
-            ->when($startDate && $endDate, function ($q) use ($startDate, $endDate) {
-                $q->whereBetween('invoices.created_at', ["$startDate 00:00:00", "$endDate 23:59:59"]);
-            })
-            ->orderByDesc('invoices.created_at')
-            ->select([
-                DB::raw('CAST(-(100000000 + invoices.id) AS SIGNED) as id'),
-	        DB::raw("CONCAT(invoices.invoice_number, ' - ', COALESCE(invoices.customer_name, '')) as description"),
-                DB::raw('(invoices.total_amount - invoices.paid_amount) as amount'),
-                DB::raw('COALESCE(direct_stores.name, transfer_stores.name) as store_name'),
-                DB::raw('invoices.created_at as created_at'),
-                DB::raw('NULL as notes'),
-                DB::raw('NULL as attachment_path'),
-                DB::raw('invoices.id as invoice_id'), // Include the original invoice ID for frontend linking
-            ])
-            ->get();
-
         // Manual utang (from pending_payments)
-        $manualUtang = PendingPayment::query()
+        $utang = PendingPayment::query()
             ->where('pending_payments.type', 'utang')
             ->leftJoin('stores', 'stores.id', '=', 'pending_payments.store_id')
             ->leftJoin('finance_lookups as pl', 'pl.id', '=', 'pending_payments.description_lookup_id')
@@ -366,14 +397,40 @@ class FinanceController extends Controller
                 DB::raw('pending_payments.notes as notes'),
                 DB::raw('pending_payments.attachment_path as attachment_path'),
                 DB::raw('pending_payments.description_lookup_id as description_lookup_id'),
-                DB::raw('pending_payments.invoice_id as invoice_id'), // Include invoice_id for consistency
+                DB::raw('pending_payments.invoice_id as invoice_id'),
             ])
             ->get();
 
-        // Merge and sort by created_at desc
-        $utang = $utangInvoices->concat($manualUtang)->sortByDesc('created_at')->values();
+        // Uang Pending (Piutang): unpaid customer invoices + manual piutang
+        $piutangInvoices = Invoice::query()
+            ->leftJoin('product_transfers', 'product_transfers.id', '=', 'invoices.product_transfer_id')
+            ->leftJoin('stores as transfer_stores', 'transfer_stores.id', '=', 'product_transfers.from_store_id')
+            ->leftJoin('stores as direct_stores', 'direct_stores.id', '=', 'invoices.from_store_id')
+            ->whereColumn('invoices.paid_amount', '<', 'invoices.total_amount')
+            ->where('invoices.is_cancelled', false)
+            ->when($effectiveStoreId, function ($q) use ($effectiveStoreId) {
+                $q->where(function ($subQuery) use ($effectiveStoreId) {
+                    $subQuery->where('product_transfers.from_store_id', $effectiveStoreId)
+                        ->orWhere('invoices.from_store_id', $effectiveStoreId);
+                });
+            })
+            ->when($startDate && $endDate, function ($q) use ($startDate, $endDate) {
+                $q->whereBetween('invoices.created_at', ["$startDate 00:00:00", "$endDate 23:59:59"]);
+            })
+            ->orderByDesc('invoices.created_at')
+            ->select([
+                DB::raw('-(100000000 + invoices.id) as id'),
+                DB::raw("CONCAT(invoices.invoice_number, ' - ', COALESCE(invoices.customer_name, '')) as description"),
+                DB::raw('(invoices.total_amount - invoices.paid_amount) as amount'),
+                DB::raw('COALESCE(direct_stores.name, transfer_stores.name) as store_name'),
+                DB::raw('invoices.created_at as created_at'),
+                DB::raw('NULL as notes'),
+                DB::raw('NULL as attachment_path'),
+                DB::raw('invoices.id as invoice_id'),
+            ])
+            ->get();
 
-        $piutang = PendingPayment::query()
+        $manualPiutang = PendingPayment::query()
             ->where('pending_payments.type', 'piutang')
             ->leftJoin('stores', 'stores.id', '=', 'pending_payments.store_id')
             ->leftJoin('finance_lookups as pl', 'pl.id', '=', 'pending_payments.description_lookup_id')
@@ -397,6 +454,8 @@ class FinanceController extends Controller
             ])
             ->get();
 
+        $piutang = $piutangInvoices->concat($manualPiutang)->sortByDesc('created_at')->values();
+
         $stores = Store::select('id', 'name')->orderBy('name')->get();
 
         return Inertia::render('finance/finance', [
@@ -411,6 +470,9 @@ class FinanceController extends Controller
 
     public function storeExpense(Request $request)
     {
+        $user = $request->user();
+        Gate::forUser($user)->authorize('create', Expense::class);
+
         $request->validate([
             'description' => 'nullable|string|max:255',
             'description_lookup_id' => [
@@ -423,88 +485,35 @@ class FinanceController extends Controller
             'attachment' => 'nullable|file|mimes:jpg,jpeg,png,pdf|max:4096',
         ]);
 
-        $user = $request->user();
         $storeId = $user->store_id;
         $useTransaction = env('DB_TRANS', true);
         if ($useTransaction) {
             DB::beginTransaction();
         }
 
-        $path = null;
-        $cidUrl = null;
+        $uploaded = null;
         try {
             if ($request->hasFile('attachment')) {
-                $file = $request->file('attachment');
-                $originalName = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
-                $safeName = Str::slug($originalName);
-                $ext = $file->getClientOriginalExtension();
-                $filename = time() . '_' . ($safeName ?: 'attachment') . ($ext ? ('.' . $ext) : '');
-                // Decide storage based on default filesystem disk
-                $defaultDisk = config('filesystems.default');
-                $useLocal = in_array($defaultDisk, ['local', 'public']);
-
-                if ($useLocal) {
-                    // Store on public disk for accessible URL
-                    $path = $file->storeAs('expenses', $filename, 'public');
-                        $publicBase = rtrim(config('filesystems.disks.public.url'), '/');
-                        $cidUrl = $publicBase . '/' . ltrim($path, '/');
-                } else {
-                    // Store on Filebase (S3-compatible)
-                    $path = $file->storeAs('expenses', $filename, 'filebase');
-                    // Build CID URL from Filebase metadata (fallback to S3 URL)
-                    try {
-                        $s3Client = new \Aws\S3\S3Client([
-                            'version' => 'latest',
-                            'region'  => config('filesystems.disks.filebase.region'),
-                            'endpoint' => config('filesystems.disks.filebase.endpoint'),
-                            'use_path_style_endpoint' => config('filesystems.disks.filebase.use_path_style_endpoint'),
-                            'credentials' => [
-                                'key' => config('filesystems.disks.filebase.key'),
-                                'secret' => config('filesystems.disks.filebase.secret'),
-                            ],
-                        ]);
-                        $result = $s3Client->headObject([
-                            'Bucket' => config('filesystems.disks.filebase.bucket'),
-                            'Key'    => $path,
-                        ]);
-                        $cid = $result['Metadata']['cid'] ?? null;
-                        if ($cid) {
-                            $gateway = rtrim(config('filesystems.disks.filebase.gateway_url', config('filesystems.disks.filebase.url')), '/');
-                            // ensure we don't end up with /ipfs/ipfs/{cid}
-                            if (str_ends_with($gateway, '/ipfs')) {
-                                $gateway = substr($gateway, 0, -5);
-                            }
-                            $cidUrl = $gateway . '/ipfs/' . $cid; // only ever use /ipfs/{cid}
-                        } else {
-                            // Fallback to S3 object URL (avoid /ipfs/{path})
-                            $endpoint = rtrim(config('filesystems.disks.filebase.endpoint'), '/');
-                            $bucket = trim(config('filesystems.disks.filebase.bucket'));
-                            $cidUrl = $endpoint . '/' . $bucket . '/' . ltrim($path, '/');
-                        }
-                    } catch (\Throwable $e) {
-                        // Fallback to S3 object URL (avoid /ipfs/{path})
-                        $endpoint = rtrim(config('filesystems.disks.filebase.endpoint'), '/');
-                        $bucket = trim(config('filesystems.disks.filebase.bucket'));
-                        $cidUrl = $endpoint . '/' . $bucket . '/' . ltrim($path, '/');
-                    }
-                }
+                $uploaded = $this->uploadService->store($request->file('attachment'), 'expenses');
             }
+
+            $transactionAt = $request->filled('transaction_date')
+                ? \Carbon\Carbon::parse($request->transaction_date)->setTimeFrom(now())
+                : now();
 
             $expense = Expense::create([
                 'store_id' => $storeId,
                 'user_id' => $user->id,
                 'description' => $request->description ?? '',
                 'description_lookup_id' => $request->description_lookup_id,
-                // Save CID URL into existing column
-                'attachment_path' => $cidUrl,
+                'attachment_path' => $uploaded['url'] ?? null,
                 'total' => $request->total,
                 'notes' => $request->notes,
+                'transaction_date' => $transactionAt->toDateString(),
             ]);
 
-            // Editable transaction date (reports read off created_at). Keep the
-            // current time of day for intra-day ordering; default to now.
             if ($request->filled('transaction_date')) {
-                $expense->created_at = \Carbon\Carbon::parse($request->transaction_date)->setTimeFrom(now());
+                $expense->created_at = $transactionAt;
                 $expense->save();
             }
 
@@ -512,55 +521,54 @@ class FinanceController extends Controller
                 DB::commit();
             }
 
+            if ($request->filled('transaction_date') && $transactionAt->toDateString() !== now()->toDateString()) {
+                $this->fraudNotifier->notifyBackdatedTransaction(
+                    'Pengeluaran',
+                    $expense->description ?: ('#' . $expense->id),
+                    $transactionAt->toDateString(),
+                    $user
+                );
+            }
+
             return back()->with('success', 'Pengeluaran disimpan');
         } catch (\Throwable $e) {
             if ($useTransaction) {
                 DB::rollBack();
             }
-            if ($path) {
-                // Clean up uploaded file on failure
-                try {
-                    $defaultDisk = config('filesystems.default');
-                    $useLocal = in_array($defaultDisk, ['local', 'public']);
-                    if ($useLocal) {
-                        Storage::disk('public')->delete($path);
-                    } else {
-                        Storage::disk('filebase')->delete($path);
-                    }
-                } catch (\Throwable $te) { /* ignore */
-                }
+            if ($uploaded) {
+                $this->uploadService->deleteByPath($uploaded['path'], $uploaded['disk']);
             }
             return back()->withErrors(['attachment' => 'Gagal menyimpan pengeluaran: ' . $e->getMessage()])->withInput();
         }
     }
 
-    public function deleteExpense($id)
+    public function deleteExpense(Request $request, $id)
     {
-        $expense = Expense::findOrFail($id);
-        // Attempt to remove stored attachment, supports both Filebase keys and local public URLs
-        if (!empty($expense->attachment_path)) {
-            try {
-                if (!str_starts_with($expense->attachment_path, 'http')) {
-                    // Raw key on Filebase
-                    Storage::disk('filebase')->delete($expense->attachment_path);
-                } else {
-                    // Try delete local public file if URL matches public disk URL
-                        $publicBase = rtrim(config('filesystems.disks.public.url'), '/');
-                    if (str_starts_with($expense->attachment_path, $publicBase)) {
-                        $relative = ltrim(str_replace($publicBase, '', $expense->attachment_path), '/');
-                        if ($relative !== '') {
-                            Storage::disk('public')->delete($relative);
-                        }
-                    }
-                }
-            } catch (\Throwable $e) { /* ignore */ }
-        }
+        $expense = Expense::with('store')->findOrFail($id);
+        Gate::forUser($request->user())->authorize('delete', $expense);
+
+        $this->uploadService->deleteByUrl($expense->attachment_path);
+        $expense->deleted_by = $request->user()->id;
+        $expense->save();
         $expense->delete();
+
+        $this->fraudNotifier->notifyFinancialRecordModified(
+            'Pengeluaran',
+            'dihapus',
+            $expense->description ?: ('ID #' . $expense->id),
+            (float) $expense->total,
+            $expense->store?->name,
+            $request->user()
+        );
+
         return back()->with('success', 'Pengeluaran dihapus');
     }
 
     public function updateExpense(Request $request, $id)
     {
+        $expense = Expense::with('store')->findOrFail($id);
+        Gate::forUser($request->user())->authorize('update', $expense);
+
         $request->validate([
             'description' => 'nullable|string|max:255',
             'description_lookup_id' => [
@@ -571,115 +579,45 @@ class FinanceController extends Controller
             'attachment' => 'nullable|file|mimes:jpg,jpeg,png,pdf|max:4096',
         ]);
 
-        $expense = Expense::findOrFail($id);
-        $user = $request->user();
-
         $useTransaction = env('DB_TRANS', true);
         if ($useTransaction) {
             DB::beginTransaction();
         }
 
-        $path = null;
-        $cidUrl = null;
+        $uploaded = null;
         try {
-            // Handle new attachment upload if provided
             if ($request->hasFile('attachment')) {
-                // Delete old attachment if exists
-                if (!empty($expense->attachment_path)) {
-                    try {
-                        if (!str_starts_with($expense->attachment_path, 'http')) {
-                            Storage::disk('filebase')->delete($expense->attachment_path);
-                        } else {
-                            $publicBase = rtrim(config('filesystems.disks.public.url'), '/');
-                            if (str_starts_with($expense->attachment_path, $publicBase)) {
-                                $relative = ltrim(str_replace($publicBase, '', $expense->attachment_path), '/');
-                                if ($relative !== '') {
-                                    Storage::disk('public')->delete($relative);
-                                }
-                            }
-                        }
-                    } catch (\Throwable $e) { /* ignore */ }
-                }
-
-                $file = $request->file('attachment');
-                $originalName = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
-                $safeName = Str::slug($originalName);
-                $ext = $file->getClientOriginalExtension();
-                $filename = time() . '_' . ($safeName ?: 'attachment') . ($ext ? ('.' . $ext) : '');
-                // Decide storage based on default filesystem disk
-                $defaultDisk = config('filesystems.default');
-                $useLocal = in_array($defaultDisk, ['local', 'public']);
-                if ($useLocal) {
-                    $path = $file->storeAs('expenses', $filename, 'public');
-                    $publicBase = rtrim(config('filesystems.disks.public.url'), '/');
-                    $cidUrl = $publicBase . '/' . ltrim($path, '/');
-                } else {
-                    // Store on Filebase (same pathing as create)
-                    $path = $file->storeAs('expenses', $filename, 'filebase');
-
-                    // Resolve to CID gateway URL if available; fallback to S3 URL
-                    try {
-                        $s3Client = new \Aws\S3\S3Client([
-                            'version' => 'latest',
-                            'region'  => config('filesystems.disks.filebase.region'),
-                            'endpoint' => config('filesystems.disks.filebase.endpoint'),
-                            'use_path_style_endpoint' => config('filesystems.disks.filebase.use_path_style_endpoint'),
-                            'credentials' => [
-                                'key' => config('filesystems.disks.filebase.key'),
-                                'secret' => config('filesystems.disks.filebase.secret'),
-                            ],
-                        ]);
-                        $result = $s3Client->headObject([
-                            'Bucket' => config('filesystems.disks.filebase.bucket'),
-                            'Key'    => $path,
-                        ]);
-                        $cid = $result['Metadata']['cid'] ?? null;
-                        if ($cid) {
-                            $gateway = rtrim(config('filesystems.disks.filebase.gateway_url', config('filesystems.disks.filebase.url')), '/');
-                            if (str_ends_with($gateway, '/ipfs')) {
-                                $gateway = substr($gateway, 0, -5);
-                            }
-                            $cidUrl = $gateway . '/ipfs/' . $cid;
-                        } else {
-                            $endpoint = rtrim(config('filesystems.disks.filebase.endpoint'), '/');
-                            $bucket = trim(config('filesystems.disks.filebase.bucket'));
-                            $cidUrl = $endpoint . '/' . $bucket . '/' . ltrim($path, '/');
-                        }
-                    } catch (\Throwable $e) {
-                        $endpoint = rtrim(config('filesystems.disks.filebase.endpoint'), '/');
-                        $bucket = trim(config('filesystems.disks.filebase.bucket'));
-                        $cidUrl = $endpoint . '/' . $bucket . '/' . ltrim($path, '/');
-                    }
-                }
+                $this->uploadService->deleteByUrl($expense->attachment_path);
+                $uploaded = $this->uploadService->store($request->file('attachment'), 'expenses');
             }
 
             $expense->update([
                 'description_lookup_id' => $request->description_lookup_id,
                 'total' => $request->total,
                 'notes' => $request->notes,
-                'attachment_path' => $cidUrl ?? $expense->attachment_path, // Keep existing if no new upload
+                'attachment_path' => $uploaded['url'] ?? $expense->attachment_path, // Keep existing if no new upload
             ]);
 
             if ($useTransaction) {
                 DB::commit();
             }
 
+            $this->fraudNotifier->notifyFinancialRecordModified(
+                'Pengeluaran',
+                'diubah',
+                $expense->description ?: ('ID #' . $expense->id),
+                (float) $expense->total,
+                $expense->store?->name,
+                $request->user()
+            );
+
             return back()->with('success', 'Pengeluaran berhasil diperbarui');
         } catch (\Throwable $e) {
             if ($useTransaction) {
                 DB::rollBack();
             }
-            if ($path) {
-                try {
-                    $defaultDisk = config('filesystems.default');
-                    $useLocal = in_array($defaultDisk, ['local', 'public']);
-                    if ($useLocal) {
-                        Storage::disk('public')->delete($path);
-                    } else {
-                        Storage::disk('filebase')->delete($path);
-                    }
-                } catch (\Throwable $e2) { /* ignore */
-                }
+            if ($uploaded) {
+                $this->uploadService->deleteByPath($uploaded['path'], $uploaded['disk']);
             }
             return back()->withErrors(['attachment' => 'Gagal memperbarui pengeluaran: ' . $e->getMessage()])->withInput();
         }
@@ -687,6 +625,9 @@ class FinanceController extends Controller
 
     public function storePending(Request $request)
     {
+        $user = $request->user();
+        Gate::forUser($user)->authorize('create', PendingPayment::class);
+
         $request->validate([
             'type' => 'required|in:utang,piutang',
             'description' => 'nullable|string|max:255',
@@ -703,7 +644,6 @@ class FinanceController extends Controller
             'attachment' => 'nullable|file|mimes:jpg,jpeg,png,pdf|max:4096',
         ]);
 
-        $user = $request->user();
         $storeId = $user->store_id;
 
         $useTransaction = env('DB_TRANS', true);
@@ -711,61 +651,15 @@ class FinanceController extends Controller
             DB::beginTransaction();
         }
 
-        $pKey = null;
-        $attachmentUrl = null;
+        $uploaded = null;
         try {
-            // Optional attachment upload (store CID URL into dedicated column)
             if ($request->hasFile('attachment')) {
-                $file = $request->file('attachment');
-                $originalName = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
-                $safeName = Str::slug($originalName);
-                $ext = $file->getClientOriginalExtension();
-                $filename = time() . '_' . ($safeName ?: 'attachment') . ($ext ? ('.' . $ext) : '');
-                $defaultDisk = config('filesystems.default');
-                $useLocal = in_array($defaultDisk, ['local', 'public']);
-                if ($useLocal) {
-                    $pKey = $file->storeAs('pending', $filename, 'public');
-                    $publicBase = rtrim(config('filesystems.disks.public.url'), '/');
-                    $attachmentUrl = $publicBase . '/' . ltrim($pKey, '/');
-                } else {
-                    $pKey = $file->storeAs('pending', $filename, 'filebase');
-                    try {
-                        $s3Client = new \Aws\S3\S3Client([
-                            'version' => 'latest',
-                            'region'  => config('filesystems.disks.filebase.region'),
-                            'endpoint' => config('filesystems.disks.filebase.endpoint'),
-                            'use_path_style_endpoint' => config('filesystems.disks.filebase.use_path_style_endpoint'),
-                            'credentials' => [
-                                'key' => config('filesystems.disks.filebase.key'),
-                                'secret' => config('filesystems.disks.filebase.secret'),
-                            ],
-                        ]);
-                        $result = $s3Client->headObject([
-                            'Bucket' => config('filesystems.disks.filebase.bucket'),
-                            'Key'    => $pKey,
-                        ]);
-                        $cid = $result['Metadata']['cid'] ?? null;
-                        if ($cid) {
-                            $gateway = rtrim(config('filesystems.disks.filebase.gateway_url', config('filesystems.disks.filebase.url')), '/');
-                            // ensure we don't end up with /ipfs/ipfs/{cid}
-                            if (str_ends_with($gateway, '/ipfs')) {
-                                $gateway = substr($gateway, 0, -5);
-                            }
-                            $attachmentUrl = $gateway . '/ipfs/' . $cid; // only ever use /ipfs/{cid}
-                        } else {
-                            // Fallback to S3 object URL (avoid /ipfs/{path})
-                            $endpoint = rtrim(config('filesystems.disks.filebase.endpoint'), '/');
-                            $bucket = trim(config('filesystems.disks.filebase.bucket'));
-                            $attachmentUrl = $endpoint . '/' . $bucket . '/' . ltrim($pKey, '/');
-                        }
-                    } catch (\Throwable $e) {
-                        // Fallback to S3 object URL (avoid /ipfs/{path})
-                        $endpoint = rtrim(config('filesystems.disks.filebase.endpoint'), '/');
-                        $bucket = trim(config('filesystems.disks.filebase.bucket'));
-                        $attachmentUrl = $endpoint . '/' . $bucket . '/' . ltrim($pKey, '/');
-                    }
-                }
+                $uploaded = $this->uploadService->store($request->file('attachment'), 'pending');
             }
+
+            $transactionAt = $request->filled('transaction_date')
+                ? \Carbon\Carbon::parse($request->transaction_date)->setTimeFrom(now())
+                : now();
 
             $pendingPayment = PendingPayment::create([
                 'store_id' => $storeId,
@@ -774,51 +668,69 @@ class FinanceController extends Controller
                 'invoice_id' => $request->invoice_id,
                 'description' => $request->description ?? '',
                 'description_lookup_id' => $request->description_lookup_id,
-                'attachment_path' => $attachmentUrl,
+                'attachment_path' => $uploaded['url'] ?? null,
                 'amount' => $request->amount,
                 'notes' => $request->notes,
+                'transaction_date' => $transactionAt->toDateString(),
             ]);
 
-            // Editable transaction date (reports read off created_at). Keep the
-            // current time of day for intra-day ordering; default to now.
             if ($request->filled('transaction_date')) {
-                $pendingPayment->created_at = \Carbon\Carbon::parse($request->transaction_date)->setTimeFrom(now());
+                $pendingPayment->created_at = $transactionAt;
                 $pendingPayment->save();
             }
 
             if ($useTransaction) {
                 DB::commit();
             }
+
+            if ($request->filled('transaction_date') && $transactionAt->toDateString() !== now()->toDateString()) {
+                $this->fraudNotifier->notifyBackdatedTransaction(
+                    ucfirst($pendingPayment->type),
+                    $pendingPayment->description ?: ('#' . $pendingPayment->id),
+                    $transactionAt->toDateString(),
+                    $user
+                );
+            }
+
             return back()->with('success', 'Data pending disimpan');
         } catch (\Throwable $e) {
             if ($useTransaction) {
                 DB::rollBack();
             }
-            if ($pKey) {
-                try {
-                    $defaultDisk = config('filesystems.default');
-                    $useLocal = in_array($defaultDisk, ['local', 'public']);
-                    if ($useLocal) {
-                        Storage::disk('public')->delete($pKey);
-                    } else {
-                        Storage::disk('filebase')->delete($pKey);
-                    }
-                } catch (\Throwable $te) { /* ignore */
-                }
+            if ($uploaded) {
+                $this->uploadService->deleteByPath($uploaded['path'], $uploaded['disk']);
             }
             return back()->withErrors(['attachment' => 'Gagal menyimpan data pending: ' . $e->getMessage()])->withInput();
         }
     }
 
-    public function deletePending($id)
+    public function deletePending(Request $request, $id)
     {
-        $pp = PendingPayment::findOrFail($id);
+        $pp = PendingPayment::with('store')->findOrFail($id);
+        Gate::forUser($request->user())->authorize('delete', $pp);
+
+        $this->uploadService->deleteByUrl($pp->attachment_path);
+        $pp->deleted_by = $request->user()->id;
+        $pp->save();
         $pp->delete();
+
+        $this->fraudNotifier->notifyFinancialRecordModified(
+            ucfirst($pp->type),
+            'dihapus',
+            $pp->description ?: ('ID #' . $pp->id),
+            (float) $pp->amount,
+            $pp->store?->name,
+            $request->user()
+        );
+
         return back()->with('success', 'Data pending dihapus');
     }
 
     public function updatePending(Request $request, $id)
     {
+        $pendingPayment = PendingPayment::with('store')->findOrFail($id);
+        Gate::forUser($request->user())->authorize('update', $pendingPayment);
+
         $request->validate([
             'type' => 'sometimes|in:utang,piutang',
             'description' => 'nullable|string|max:255',
@@ -833,86 +745,16 @@ class FinanceController extends Controller
             'attachment' => 'nullable|file|mimes:jpg,jpeg,png,pdf|max:4096',
         ]);
 
-        $pendingPayment = PendingPayment::findOrFail($id);
-        $user = $request->user();
-
         $useTransaction = env('DB_TRANS', true);
         if ($useTransaction) {
             DB::beginTransaction();
         }
 
-        $pKey = null;
-        $attachmentUrl = null;
+        $uploaded = null;
         try {
-            // Handle new attachment upload if provided
             if ($request->hasFile('attachment')) {
-                // Delete old attachment if exists
-                if (!empty($pendingPayment->attachment_path)) {
-                    try {
-                        if (!str_starts_with($pendingPayment->attachment_path, 'http')) {
-                            Storage::disk('filebase')->delete($pendingPayment->attachment_path);
-                        } else {
-                            $publicBase = rtrim(config('filesystems.disks.public.url'), '/');
-                            if (str_starts_with($pendingPayment->attachment_path, $publicBase)) {
-                                $relative = ltrim(str_replace($publicBase, '', $pendingPayment->attachment_path), '/');
-                                if ($relative !== '') {
-                                    Storage::disk('public')->delete($relative);
-                                }
-                            }
-                        }
-                    } catch (\Throwable $e) { /* ignore */ }
-                }
-
-                $file = $request->file('attachment');
-                $originalName = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
-                $safeName = Str::slug($originalName);
-                $ext = $file->getClientOriginalExtension();
-                $filename = time() . '_' . ($safeName ?: 'attachment') . ($ext ? ('.' . $ext) : '');
-                // Decide storage based on default filesystem disk
-                $defaultDisk = config('filesystems.default');
-                $useLocal = in_array($defaultDisk, ['local', 'public']);
-                if ($useLocal) {
-                    $pKey = $file->storeAs('pending', $filename, 'public');
-                    $publicBase = rtrim(config('filesystems.disks.public.url'), '/');
-                    $attachmentUrl = $publicBase . '/' . ltrim($pKey, '/');
-                } else {
-                    // Store on Filebase (same as create)
-                    $pKey = $file->storeAs('pending', $filename, 'filebase');
-
-                    // Resolve to CID gateway URL if available; fallback to S3 URL
-                    try {
-                        $s3Client = new \Aws\S3\S3Client([
-                            'version' => 'latest',
-                            'region'  => config('filesystems.disks.filebase.region'),
-                            'endpoint' => config('filesystems.disks.filebase.endpoint'),
-                            'use_path_style_endpoint' => config('filesystems.disks.filebase.use_path_style_endpoint'),
-                            'credentials' => [
-                                'key' => config('filesystems.disks.filebase.key'),
-                                'secret' => config('filesystems.disks.filebase.secret'),
-                            ],
-                        ]);
-                        $result = $s3Client->headObject([
-                            'Bucket' => config('filesystems.disks.filebase.bucket'),
-                            'Key'    => $pKey,
-                        ]);
-                        $cid = $result['Metadata']['cid'] ?? null;
-                        if ($cid) {
-                            $gateway = rtrim(config('filesystems.disks.filebase.gateway_url', config('filesystems.disks.filebase.url')), '/');
-                            if (str_ends_with($gateway, '/ipfs')) {
-                                $gateway = substr($gateway, 0, -5);
-                            }
-                            $attachmentUrl = $gateway . '/ipfs/' . $cid;
-                        } else {
-                            $endpoint = rtrim(config('filesystems.disks.filebase.endpoint'), '/');
-                            $bucket = trim(config('filesystems.disks.filebase.bucket'));
-                            $attachmentUrl = $endpoint . '/' . $bucket . '/' . ltrim($pKey, '/');
-                        }
-                    } catch (\Throwable $e) {
-                        $endpoint = rtrim(config('filesystems.disks.filebase.endpoint'), '/');
-                        $bucket = trim(config('filesystems.disks.filebase.bucket'));
-                        $attachmentUrl = $endpoint . '/' . $bucket . '/' . ltrim($pKey, '/');
-                    }
-                }
+                $this->uploadService->deleteByUrl($pendingPayment->attachment_path);
+                $uploaded = $this->uploadService->store($request->file('attachment'), 'pending');
             }
 
             $pendingPayment->update([
@@ -921,29 +763,29 @@ class FinanceController extends Controller
                 'amount' => $request->amount,
                 'notes' => $request->notes,
                 'invoice_id' => $request->invoice_id,
-                'attachment_path' => $attachmentUrl ?? $pendingPayment->attachment_path, // Keep existing if no new upload
+                'attachment_path' => $uploaded['url'] ?? $pendingPayment->attachment_path, // Keep existing if no new upload
             ]);
 
             if ($useTransaction) {
                 DB::commit();
             }
 
+            $this->fraudNotifier->notifyFinancialRecordModified(
+                ucfirst($pendingPayment->type),
+                'diubah',
+                $pendingPayment->description ?: ('ID #' . $pendingPayment->id),
+                (float) $pendingPayment->amount,
+                $pendingPayment->store?->name,
+                $request->user()
+            );
+
             return back()->with('success', 'Data pending berhasil diperbarui');
         } catch (\Throwable $e) {
             if ($useTransaction) {
                 DB::rollBack();
             }
-            if ($pKey) {
-                try {
-                    $defaultDisk = config('filesystems.default');
-                    $useLocal = in_array($defaultDisk, ['local', 'public']);
-                    if ($useLocal) {
-                        Storage::disk('public')->delete($pKey);
-                    } else {
-                        Storage::disk('filebase')->delete($pKey);
-                    }
-                } catch (\Throwable $e2) { /* ignore */
-                }
+            if ($uploaded) {
+                $this->uploadService->deleteByPath($uploaded['path'], $uploaded['disk']);
             }
             return back()->withErrors(['attachment' => 'Gagal memperbarui data pending: ' . $e->getMessage()])->withInput();
         }
@@ -988,6 +830,10 @@ class FinanceController extends Controller
 
     public function toggleStored(Request $request, $id)
     {
+        if (!in_array($request->user()?->role, ['super_admin', 'admin_acc'], true)) {
+            abort(403, 'Hanya Admin Keuangan atau Super Admin yang dapat mengubah status setoran.');
+        }
+
         $payment = InvoicePayment::findOrFail($id);
         
         $paymentMethodName = strtolower(optional($payment->paymentMethod)->name ?? '');
@@ -998,6 +844,8 @@ class FinanceController extends Controller
         }
 
         $payment->is_stored = !$payment->is_stored;
+        $payment->stored_by = $request->user()->id;
+        $payment->stored_at = $payment->is_stored ? now() : null;
         $payment->save();
 
         return response()->json([
