@@ -3,7 +3,10 @@
 namespace App\Filament\Resources\ProductTransferResource\Pages;
 
 use App\Filament\Resources\ProductTransferResource;
+use App\Filament\Support\RupiahInput;
+use App\Models\PaymentMethod;
 use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Schemas\Components\Section;
@@ -29,7 +32,7 @@ class EditProductTransfer extends EditRecord
         return $schema
             ->columns(1)
             ->components([
-                Section::make('Informasi Supplier & Termin Pembayaran')
+                Section::make('Informasi Supplier & Catatan Pembayaran')
                     ->description('Jumlah barang masuk tidak dapat diubah di sini untuk menjaga keakuratan stok.')
                     ->columnSpanFull()
                     ->columns(1)
@@ -38,16 +41,27 @@ class EditProductTransfer extends EditRecord
                             ->label('Nama Supplier')
                             ->maxLength(255),
                         Repeater::make('payments')
-                            ->label('Link Pembayaran / Termin Supplier')
+                            ->label('Riwayat Pembayaran / Termin Supplier')
                             ->relationship()
                             ->defaultItems(0)
-                            ->addActionlabel(' Tambah Link Pembayaran')
+                            ->addActionLabel('Tambah Catatan Pembayaran')
                             ->columnSpanFull()
                             ->columns(1)
                             ->schema([
+                                Select::make('payment_method_id')
+                                    ->label('Metode Pembayaran')
+                                    ->placeholder('Pilih metode (QRIS, Transfer, Cash, dll.)')
+                                    ->options(fn () => PaymentMethod::where('is_active', true)->orderBy('name')->pluck('name', 'id'))
+                                    ->searchable(),
+                                RupiahInput::make('amount', 'Nominal Pembayaran (Opsional)')
+                                    ->helperText('Bisa dikosongkan.'),
+                                TextInput::make('notes')
+                                    ->label('Catatan Pembayaran (Opsional)')
+                                    ->placeholder('Contoh: Bayar termin 1 via QRIS / DP 50%')
+                                    ->maxLength(500),
                                 TextInput::make('link')
-                                    ->label('URL / Referensi Pembayaran')
-                                    ->required()
+                                    ->label('Link Bukti Pembayaran / Referensi (Opsional)')
+                                    ->placeholder('https://... (bisa dikosongkan)')
                                     ->maxLength(2048),
                             ]),
                     ]),

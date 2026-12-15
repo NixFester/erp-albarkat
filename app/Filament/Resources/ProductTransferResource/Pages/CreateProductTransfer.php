@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\ProductTransferResource\Pages;
 
+use App\Filament\Resources\InvoiceResource;
 use App\Filament\Resources\ProductTransferResource;
 use App\Filament\Support\BranchScope;
 use App\Filament\Support\QtyFormatter;
@@ -135,13 +136,27 @@ class CreateProductTransfer extends CreateRecord
 
                 if ($mode === 'in_supplier' && ! empty($data['payment_links'])) {
                     foreach ($data['payment_links'] as $linkRow) {
-                        $link = trim((string) ($linkRow['link'] ?? ''));
-                        if ($link !== '') {
-                            ProductTransferPayment::create([
-                                'product_transfer_id' => $transfer->id,
-                                'link' => $link,
-                            ]);
+                        $paymentMethodId = filled($linkRow['payment_method_id'] ?? null)
+                            ? (int) $linkRow['payment_method_id']
+                            : null;
+                        $rawAmount = filled($linkRow['amount'] ?? null)
+                            ? InvoiceResource::parseRupiah($linkRow['amount'])
+                            : null;
+                        $amount = ($rawAmount !== null && $rawAmount > 0) ? $rawAmount : null;
+                        $notes = trim((string) ($linkRow['notes'] ?? '')) ?: null;
+                        $link = trim((string) ($linkRow['link'] ?? '')) ?: null;
+
+                        if ($paymentMethodId === null && $amount === null && $notes === null && $link === null) {
+                            continue;
                         }
+
+                        ProductTransferPayment::create([
+                            'product_transfer_id' => $transfer->id,
+                            'payment_method_id' => $paymentMethodId,
+                            'amount' => $amount,
+                            'notes' => $notes,
+                            'link' => $link,
+                        ]);
                     }
                 }
 

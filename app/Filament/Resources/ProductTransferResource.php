@@ -7,6 +7,7 @@ use App\Filament\Support\BranchScope;
 use App\Filament\Support\QtyFormatter;
 use App\Filament\Support\RupiahInput;
 use App\Models\Inventory;
+use App\Models\PaymentMethod;
 use App\Models\ProductTransfer;
 use App\Models\ProductVariantSize;
 use App\Models\Store;
@@ -49,7 +50,7 @@ class ProductTransferResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         $query = parent::getEloquentQuery()
-            ->with(['fromStore', 'toStore', 'user', 'confirmedBy', 'cancelledBy', 'items.product', 'items.productVariant', 'items.productVariantSize', 'payments', 'invoice']);
+            ->with(['fromStore', 'toStore', 'user', 'confirmedBy', 'cancelledBy', 'items.product', 'items.productVariant', 'items.productVariantSize', 'payments.paymentMethod', 'invoice']);
 
         $effectiveStoreId = BranchScope::effectiveStoreId();
         if ($effectiveStoreId) {
@@ -199,23 +200,33 @@ class ProductTransferResource extends Resource
                             ]),
                     ]),
 
-                Section::make('Link Pembayaran / Termin Supplier (Opsional)')
-                    ->icon('heroicon-o-link')
+                Section::make('Catatan Pembayaran / Termin Supplier (Opsional)')
+                    ->icon('heroicon-o-banknotes')
                     ->columnSpanFull()
                     ->columns(1)
                     ->visible(fn (Get $get): bool => $get('mode') === 'in_supplier')
                     ->schema([
                         Repeater::make('payment_links')
-                            ->label('Link Bukti Pembayaran / Termin')
+                            ->label('Riwayat Pembayaran / Termin Supplier')
                             ->defaultItems(0)
-                            ->addActionlabel(' Tambah Link Pembayaran')
+                            ->addActionLabel('Tambah Catatan Pembayaran')
                             ->columnSpanFull()
                             ->columns(1)
                             ->schema([
+                                Select::make('payment_method_id')
+                                    ->label('Metode Pembayaran')
+                                    ->placeholder('Pilih metode (QRIS, Transfer, Cash, dll.)')
+                                    ->options(fn () => PaymentMethod::where('is_active', true)->orderBy('name')->pluck('name', 'id'))
+                                    ->searchable(),
+                                RupiahInput::make('amount', 'Nominal Pembayaran (Opsional)')
+                                    ->helperText('Bisa dikosongkan.'),
+                                TextInput::make('notes')
+                                    ->label('Catatan Pembayaran (Opsional)')
+                                    ->placeholder('Contoh: Bayar termin 1 via QRIS / DP 50%')
+                                    ->maxLength(500),
                                 TextInput::make('link')
-                                    ->label('URL / Referensi Pembayaran')
-                                    ->placeholder('https://...')
-                                    ->required()
+                                    ->label('Link Bukti Pembayaran / Referensi (Opsional)')
+                                    ->placeholder('https://... (bisa dikosongkan)')
                                     ->maxLength(2048),
                             ]),
                     ]),
@@ -285,7 +296,7 @@ class ProductTransferResource extends Resource
                             ->state(fn (ProductTransfer $record): string => trim(($record->customer_phone ? $record->customer_phone . ' — ' : '') . ($record->customer_address ?: '-')) ?: '-'),
                     ]),
 
-                Section::make('Detail Barang & Termin Pembayaran')
+                Section::make('Detail Barang & Catatan Pembayaran')
                     ->icon('heroicon-o-queue-list')
                     ->columnSpanFull()
                     ->columns(1)
