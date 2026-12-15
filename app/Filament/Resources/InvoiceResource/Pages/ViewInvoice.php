@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Js;
 
 class ViewInvoice extends ViewRecord
 {
@@ -99,8 +100,12 @@ class ViewInvoice extends ViewRecord
                 ->label('Cetak Invoice')
                 ->icon('heroicon-o-printer')
                 ->color('gray')
-                ->url(fn (): string => URL::temporarySignedRoute('sales.print', now()->addDays(365), ['id' => $this->record->id]))
-                ->openUrlInNewTab(),
+                ->alpineClickHandler(fn (): string => sprintf(
+                    'window.albarkatPrintOrFallback(%s, %s, %s)',
+                    Js::from(URL::temporarySignedRoute('sales.print', now()->addDays(365), ['id' => $this->record->id])),
+                    Js::from(URL::temporarySignedRoute('sales.pdf', now()->addDays(365), ['id' => $this->record->id, 'inline' => 1])),
+                    Js::from('Invoice #' . $this->record->invoice_number),
+                )),
 
             Action::make('download_pdf')
                 ->label('Download PDF')

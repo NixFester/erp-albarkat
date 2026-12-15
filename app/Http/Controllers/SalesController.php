@@ -591,9 +591,9 @@ class SalesController extends Controller
     }
 
     /**
-     * Public PDF download for signed invoice link
+     * Public PDF download/inline preview for signed invoice link
      */
-    public function downloadPdf($id)
+    public function downloadPdf(Request $request, $id)
     {
         $invoice = Invoice::with([
             'items.product',
@@ -605,12 +605,15 @@ class SalesController extends Controller
         ])->findOrFail($id);
 
         $safeNumber = preg_replace('/[^A-Za-z0-9\-_]/', '-', (string) $invoice->invoice_number);
+        $filename = "Invoice-{$safeNumber}.pdf";
 
-        return Pdf::loadView('pdf.invoice', [
+        $pdf = Pdf::loadView('pdf.invoice', [
             'invoice' => $invoice,
-        ])
-            ->setPaper('a4', 'portrait')
-            ->download("Invoice-{$safeNumber}.pdf");
+        ])->setPaper('a4', 'portrait');
+
+        return $request->boolean('inline')
+            ? $pdf->stream($filename)
+            : $pdf->download($filename);
     }
 
     /**

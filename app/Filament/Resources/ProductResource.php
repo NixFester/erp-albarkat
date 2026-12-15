@@ -6,6 +6,7 @@ use App\Filament\Resources\ProductResource\Pages;
 use App\Filament\Support\BranchScope;
 use App\Filament\Support\RupiahInput;
 use App\Models\Product;
+use App\Models\User;
 use BackedEnum;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Repeater;
@@ -14,8 +15,10 @@ use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Auth;
 use UnitEnum;
 
 class ProductResource extends Resource
@@ -34,15 +37,30 @@ class ProductResource extends Resource
 
     protected static ?int $navigationSort = 1;
 
+    public static function canViewAllStoreStocks(?User $user = null): bool
+    {
+        return ($user ?? Auth::user())?->role === 'super_admin';
+    }
+
+    public static function scopedStoreId(?User $user = null): ?int
+    {
+        $user = $user ?? Auth::user();
+        if (! $user || static::canViewAllStoreStocks($user)) {
+            return null;
+        }
+
+        return $user->store_id ? (int) $user->store_id : BranchScope::defaultStoreId($user);
+    }
+
     public static function getEloquentQuery(): Builder
     {
-        $effectiveStoreId = BranchScope::effectiveStoreId();
+        $scopedStoreId = static::scopedStoreId();
 
         return parent::getEloquentQuery()
             ->with([
-                'variants.sizes.inventory' => function ($q) use ($effectiveStoreId) {
-                    if ($effectiveStoreId) {
-                        $q->where('store_id', $effectiveStoreId);
+                'variants.sizes.inventory' => function ($q) use ($scopedStoreId) {
+                    if ($scopedStoreId !== null) {
+                        $q->where('store_id', $scopedStoreId);
                     }
                 },
             ]);
@@ -138,7 +156,7 @@ class ProductResource extends Resource
                     ->icon('heroicon-o-swatch')
                     ->state(fn (Product $record): string => $record->variants->count() . ' varian'),
                 TextColumn::make('total_stock')
-                    ->label('Total Stok' . (BranchScope::canViewAllStores() ? ' (Semua Cabang)' : ' (Cabang Ini)'))
+                    ->label('Total Stok' . (static::canViewAllStoreStocks() ? ' (Semua Cabang)' : ' (' . (Auth::user()?->store?->name ?? 'Cabang Ini') . ')'))
                     ->state(function (Product $record): string {
                         $sum = $record->variants->sum(
                             fn ($variant) => $variant->sizes->sum(
@@ -171,6 +189,34 @@ class ProductResource extends Resource
                             ? RupiahInput::format($min)
                             : RupiahInput::format($min) . ' – ' . RupiahInput::format($max);
                     }),
+            ])
+            ->filters([
+                TernaryFilter::make('in_stock')
+                    ->label('Status Stok')
+                    ->trueLabel('Stok Tersedia (> 0)')
+                    ->falseLabel('Stok Habis (0)')
+                    ->queries(
+                        true: function (Builder $query): Builder {
+                            $scopedStoreId = static::scopedStoreId();
+
+                            return $query->whereHas('variants.sizes.inventory', function (Builder $q) use ($scopedStoreId): void {
+                                $q->where('qty', '>', 0);
+                                if ($scopedStoreId !== null) {
+                                    $q->where('store_id', $scopedStoreId);
+                                }
+                            });
+                        },
+                        false: function (Builder $query): Builder {
+                            $scopedStoreId = static::scopedStoreId();
+
+                            return $query->whereDoesntHave('variants.sizes.inventory', function (Builder $q) use ($scopedStoreId): void {
+                                $q->where('qty', '>', 0);
+                                if ($scopedStoreId !== null) {
+                                    $q->where('store_id', $scopedStoreId);
+                                }
+                            });
+                        },
+                    ),
             ]);
     }
 

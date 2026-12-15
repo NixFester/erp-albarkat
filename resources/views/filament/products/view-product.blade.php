@@ -1,10 +1,11 @@
 @php
-    use App\Filament\Support\BranchScope;
+    use App\Filament\Resources\ProductResource;
     use App\Filament\Support\RupiahInput;
 
+    $canViewAllStores = ProductResource::canViewAllStoreStocks();
     $variants = $this->getVariantCards();
     $availability = $this->getAvailabilityData();
-    $stockScopeLabel = BranchScope::canViewAllStores() ? 'Semua Cabang' : 'Cabang Ini';
+    $stockScopeLabel = $canViewAllStores ? 'Semua Cabang' : (auth()->user()?->store?->name ?? 'Cabang Ini');
 @endphp
 
 <x-filament-panels::page>
@@ -64,16 +65,18 @@
                             </div>
                         </div>
 
-                        <div class="mt-5 pt-4 border-t border-[#E4EBE6]">
-                            <button
-                                type="button"
-                                wire:click="openAvailability({{ $variant['id'] }})"
-                                class="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-[#C68B2C]/55 bg-gradient-to-r from-[#F2F8F4] to-[#FFF8E7] px-4 py-2.5 text-sm font-bold text-[#0E4A36] hover:brightness-98 transition"
-                            >
-                                <x-filament::icon icon="heroicon-o-building-storefront" class="h-4 w-4 text-[#B87D14]" />
-                                Cek Ketersediaan Cabang
-                            </button>
-                        </div>
+                        @if ($canViewAllStores)
+                            <div class="mt-5 pt-4 border-t border-[#E4EBE6]">
+                                <button
+                                    type="button"
+                                    wire:click="openAvailability({{ $variant['id'] }})"
+                                    class="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-[#C68B2C]/55 bg-gradient-to-r from-[#F2F8F4] to-[#FFF8E7] px-4 py-2.5 text-sm font-bold text-[#0E4A36] hover:brightness-98 transition"
+                                >
+                                    <x-filament::icon icon="heroicon-o-building-storefront" class="h-4 w-4 text-[#B87D14]" />
+                                    Cek Ketersediaan Cabang
+                                </button>
+                            </div>
+                        @endif
                     </div>
                 </div>
             @empty
@@ -84,8 +87,8 @@
         </div>
     </div>
 
-    {{-- Cross-branch Stock Availability Modal (Vertical Layout) --}}
-    @if ($showAvailabilityModal && $availability)
+    {{-- Cross-branch Stock Availability Modal (Vertical Layout, Super Admin Only) --}}
+    @if ($canViewAllStores && $showAvailabilityModal && $availability)
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-[#041A12]/65 p-4 backdrop-blur-xs">
             <div class="w-full max-w-xl rounded-2xl border border-[#D4DDD7] bg-gradient-to-b from-white to-[#FCFBF8] p-6 shadow-2xl">
                 <div class="flex items-start justify-between border-b border-[#E4EBE6] pb-4">

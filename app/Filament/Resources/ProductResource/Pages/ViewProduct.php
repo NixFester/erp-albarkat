@@ -51,6 +51,10 @@ class ViewProduct extends ViewRecord
 
     public function openAvailability(int $variantId): void
     {
+        if (! ProductResource::canViewAllStoreStocks()) {
+            return;
+        }
+
         $this->selectedVariantId = $variantId;
         $this->showAvailabilityModal = true;
     }
@@ -66,7 +70,7 @@ class ViewProduct extends ViewRecord
      */
     public function getAvailabilityData(): ?array
     {
-        if (! $this->selectedVariantId) {
+        if (! ProductResource::canViewAllStoreStocks() || ! $this->selectedVariantId) {
             return null;
         }
 
@@ -106,12 +110,12 @@ class ViewProduct extends ViewRecord
      */
     public function getVariantCards(): array
     {
-        $effectiveStoreId = BranchScope::effectiveStoreId();
+        $scopedStoreId = ProductResource::scopedStoreId();
 
         $this->record->loadMissing([
-            'variants.sizes.inventory' => function ($q) use ($effectiveStoreId) {
-                if ($effectiveStoreId) {
-                    $q->where('store_id', $effectiveStoreId);
+            'variants.sizes.inventory' => function ($q) use ($scopedStoreId) {
+                if ($scopedStoreId !== null) {
+                    $q->where('store_id', $scopedStoreId);
                 }
             },
         ]);

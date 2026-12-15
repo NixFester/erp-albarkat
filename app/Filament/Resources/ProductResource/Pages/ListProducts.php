@@ -297,13 +297,13 @@ class ListProducts extends ListRecords
      */
     private function collectStockExportData(): array
     {
-        $effectiveStoreId = BranchScope::effectiveStoreId();
+        $scopedStoreId = ProductResource::scopedStoreId();
 
         $products = Product::select('id', 'name')
             ->with([
-                'variants.sizes.inventory' => function ($q) use ($effectiveStoreId) {
-                    if ($effectiveStoreId) {
-                        $q->where('store_id', $effectiveStoreId);
+                'variants.sizes.inventory' => function ($q) use ($scopedStoreId) {
+                    if ($scopedStoreId !== null) {
+                        $q->where('store_id', $scopedStoreId);
                     }
                 },
                 'variants.sizes.inventory.store',
@@ -311,9 +311,9 @@ class ListProducts extends ListRecords
             ->orderBy('name')
             ->get();
 
-        $branchLabel = BranchScope::canViewAllStores()
+        $branchLabel = ProductResource::canViewAllStoreStocks()
             ? 'Semua Cabang'
-            : (Store::find($effectiveStoreId)?->name ?? 'Cabang Terpilih');
+            : (Store::find($scopedStoreId)?->name ?? 'Cabang Terpilih');
 
         $rows = [];
         $totalStock = 0;
@@ -329,7 +329,7 @@ class ListProducts extends ListRecords
                             $variant->ketebalan ?? '',
                             $size->size,
                             (float) $size->price,
-                            '-',
+                            $scopedStoreId !== null ? $branchLabel : '-',
                             0,
                         ];
                         continue;

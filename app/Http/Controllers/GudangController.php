@@ -151,12 +151,12 @@ class GudangController extends Controller
     }
 
     /**
-     * Only super admins and warehouse admins may view stock across all stores.
-     * Branch admins (admin_toko) and other roles only see their own store.
+     * Only super admins may view stock across all stores.
+     * All store/warehouse/accounting roles only see their own store's stock.
      */
     private function canViewAllStores(): bool
     {
-        return in_array(auth()->user()?->role, ['super_admin', 'admin_gudang'], true);
+        return auth()->user()?->role === 'super_admin';
     }
 
     /**
@@ -218,12 +218,13 @@ class GudangController extends Controller
     public function show($id, Request $request)
     {
         $store = $request->user()->store;
-        $product = Product::with(['variants.sizes' => function ($q) use ($store) {
-            $q->with(['inventory' => function ($q2) use ($store) {
-                if ($store && $store->is_main) {
-                    // All stores
+        $viewAllStores = $this->canViewAllStores();
+        $product = Product::with(['variants.sizes' => function ($q) use ($store, $viewAllStores) {
+            $q->with(['inventory' => function ($q2) use ($store, $viewAllStores) {
+                if ($viewAllStores) {
+                    // Super admin: all stores
                 } else {
-                    $q2->where('store_id', $store->id);
+                    $q2->where('store_id', $store?->id);
                 }
             }]);
         }])->findOrFail($id);
@@ -257,12 +258,13 @@ class GudangController extends Controller
     public function showDetail($id, Request $request)
     {
         $store = $request->user()->store;
-        $product = Product::with(['variants.sizes' => function ($q) use ($store) {
-            $q->with(['inventory' => function ($q2) use ($store) {
-                if ($store && $store->is_main) {
-                    // All stores
+        $viewAllStores = $this->canViewAllStores();
+        $product = Product::with(['variants.sizes' => function ($q) use ($store, $viewAllStores) {
+            $q->with(['inventory' => function ($q2) use ($store, $viewAllStores) {
+                if ($viewAllStores) {
+                    // Super admin: all stores
                 } else {
-                    $q2->where('store_id', $store->id);
+                    $q2->where('store_id', $store?->id);
                 }
             }]);
         }])->findOrFail($id);
@@ -294,9 +296,12 @@ class GudangController extends Controller
     public function stockAvailability($variantId, Request $request)
     {
         $store = $request->user()->store;
+        $viewAllStores = $this->canViewAllStores();
         $variant = ProductVariant::with(['sizes.inventory.store'])->findOrFail($variantId);
-        $data = $variant->sizes->map(function ($size) use ($store) {
-            $inventories = $size->inventory;
+        $data = $variant->sizes->map(function ($size) use ($store, $viewAllStores) {
+            $inventories = $viewAllStores
+                ? $size->inventory
+                : $size->inventory->where('store_id', $store?->id);
 
             return [
                 'id' => $size->id,
@@ -1413,12 +1418,15 @@ class GudangController extends Controller
         $sourceType = $request->query('source_type', 'transfer');
         $data = $this->buildSuratJalanData($sourceType, $id);
         $noSurat = preg_replace('/[^A-Za-z0-9\-_]/', '-', (string) ($data['suratJalan']['no_surat'] ?? $id));
+        $filename = "Surat-Jalan-{$noSurat}.pdf";
 
-        return Pdf::loadView('pdf.surat-jalan', [
+        $pdf = Pdf::loadView('pdf.surat-jalan', [
             'suratJalan' => $data['suratJalan'],
-        ])
-            ->setPaper('a4', 'portrait')
-            ->download("Surat-Jalan-{$noSurat}.pdf");
+        ])->setPaper('a4', 'portrait');
+
+        return $request->boolean('inline')
+            ? $pdf->stream($filename)
+            : $pdf->download($filename);
     }
 
     /**
