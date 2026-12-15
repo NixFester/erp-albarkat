@@ -123,18 +123,23 @@ class GudangController extends Controller
     public function products(Request $request)
     {
         $store = $request->user()->store;
+        $canViewAll = $this->canViewAllStores();
+
+        if (! $canViewAll && ! $store) {
+            return response()->json([]);
+        }
+
         $products = Product::select('id', 'name')
-            ->with(['variants.sizes.inventory' => function ($q) use ($store) {
-                if ($this->canViewAllStores()) {
-                    // Super admin / admin gudang: get all inventory from all stores
-                    // No filter
+            ->with(['variants.sizes.inventory' => function ($q) use ($store, $canViewAll) {
+                if ($canViewAll) {
+                    // Super admin: get all inventory from all stores
                 } else if ($store) {
                     // Other roles: filter by current store
                     $q->where('store_id', $store->id);
                 }
             }])
             ->get()
-            ->map(function ($product) use ($store) {
+            ->map(function ($product) {
                 $qty = 0;
                 foreach ($product->variants as $variant) {
                     foreach ($variant->sizes as $size) {
@@ -146,7 +151,9 @@ class GudangController extends Controller
                     'name' => $product->name,
                     'qty' => $qty > 0 ? $qty : 0, // Show 0 if no inventory
                 ];
-            });
+            })
+            ->when(! $canViewAll, fn ($collection) => $collection->filter(fn (array $item): bool => $item['qty'] > 0)->values());
+
         return response()->json($products);
     }
 

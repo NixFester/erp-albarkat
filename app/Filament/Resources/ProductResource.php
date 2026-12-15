@@ -137,6 +137,21 @@ class ProductResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(function (Builder $query): Builder {
+                if (static::canViewAllStoreStocks()) {
+                    return $query;
+                }
+
+                $scopedStoreId = static::scopedStoreId();
+                if ($scopedStoreId === null) {
+                    return $query->whereRaw('1 = 0');
+                }
+
+                return $query->whereHas('variants.sizes.inventory', function (Builder $q) use ($scopedStoreId): void {
+                    $q->where('store_id', $scopedStoreId)
+                        ->where('qty', '>', 0);
+                });
+            })
             ->defaultSort('name')
             ->recordUrl(fn (Product $record): string => static::getUrl('view', ['record' => $record]))
             ->columns([
@@ -193,6 +208,7 @@ class ProductResource extends Resource
             ->filters([
                 TernaryFilter::make('in_stock')
                     ->label('Status Stok')
+                    ->visible(fn (): bool => static::canViewAllStoreStocks())
                     ->trueLabel('Stok Tersedia (> 0)')
                     ->falseLabel('Stok Habis (0)')
                     ->queries(

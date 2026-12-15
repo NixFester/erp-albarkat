@@ -297,21 +297,30 @@ class ListProducts extends ListRecords
      */
     private function collectStockExportData(): array
     {
+        $canViewAll = ProductResource::canViewAllStoreStocks();
         $scopedStoreId = ProductResource::scopedStoreId();
 
-        $products = Product::select('id', 'name')
-            ->with([
-                'variants.sizes.inventory' => function ($q) use ($scopedStoreId) {
-                    if ($scopedStoreId !== null) {
-                        $q->where('store_id', $scopedStoreId);
-                    }
-                },
-                'variants.sizes.inventory.store',
-            ])
-            ->orderBy('name')
-            ->get();
+        $products = (! $canViewAll && $scopedStoreId === null)
+            ? collect()
+            : Product::select('id', 'name')
+                ->when(! $canViewAll, function ($query) use ($scopedStoreId): void {
+                    $query->whereHas('variants.sizes.inventory', function ($q) use ($scopedStoreId): void {
+                        $q->where('store_id', $scopedStoreId)
+                            ->where('qty', '>', 0);
+                    });
+                })
+                ->with([
+                    'variants.sizes.inventory' => function ($q) use ($scopedStoreId): void {
+                        if ($scopedStoreId !== null) {
+                            $q->where('store_id', $scopedStoreId);
+                        }
+                    },
+                    'variants.sizes.inventory.store',
+                ])
+                ->orderBy('name')
+                ->get();
 
-        $branchLabel = ProductResource::canViewAllStoreStocks()
+        $branchLabel = $canViewAll
             ? 'Semua Cabang'
             : (Store::find($scopedStoreId)?->name ?? 'Cabang Terpilih');
 
@@ -323,13 +332,17 @@ class ListProducts extends ListRecords
                 foreach ($variant->sizes as $size) {
                     $inventories = $size->inventory;
                     if ($inventories->isEmpty()) {
+                        if (! $canViewAll) {
+                            continue;
+                        }
+
                         $rows[] = [
                             $product->name,
                             $variant->name,
                             $variant->ketebalan ?? '',
                             $size->size,
                             (float) $size->price,
-                            $scopedStoreId !== null ? $branchLabel : '-',
+                            '-',
                             0,
                         ];
                         continue;
@@ -337,6 +350,10 @@ class ListProducts extends ListRecords
 
                     foreach ($inventories as $inv) {
                         $qty = (int) $inv->qty;
+                        if (! $canViewAll && $qty <= 0) {
+                            continue;
+                        }
+
                         $totalStock += $qty;
                         $rows[] = [
                             $product->name,
