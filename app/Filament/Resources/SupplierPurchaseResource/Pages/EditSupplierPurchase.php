@@ -5,6 +5,7 @@ namespace App\Filament\Resources\SupplierPurchaseResource\Pages;
 use App\Filament\Resources\SupplierPurchaseResource;
 use App\Filament\Support\RupiahInput;
 use App\Models\PaymentMethod;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -56,10 +57,12 @@ class EditSupplierPurchase extends EditRecord
                                     ->label('Catatan Pembayaran (Opsional)')
                                     ->placeholder('Contoh: Bayar termin 1 via QRIS / DP 50%')
                                     ->maxLength(500),
-                                TextInput::make('link')
-                                    ->label('Link Bukti Pembayaran / Referensi (Opsional)')
-                                    ->placeholder('https://... (bisa dikosongkan)')
-                                    ->maxLength(2048),
+                                FileUpload::make('link')
+                                    ->label('Foto Bukti Pembayaran / Nota (Opsional)')
+                                    ->disk('public')
+                                    ->directory('transfers/payments')
+                                    ->image()
+                                    ->maxSize(4096),
                             ]),
                     ]),
             ]);

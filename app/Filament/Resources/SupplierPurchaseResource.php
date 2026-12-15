@@ -11,6 +11,7 @@ use App\Models\ProductVariantSize;
 use App\Models\Store;
 use BackedEnum;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
@@ -245,10 +246,13 @@ class SupplierPurchaseResource extends Resource
                             ->label('Catatan Pembayaran (Opsional)')
                             ->placeholder('Contoh: Bayar via QRIS BCA / Jatuh tempo 30 hari')
                             ->maxLength(500),
-                        TextInput::make('payment_link')
-                            ->label('Link Bukti Pembayaran / Nota (Opsional)')
-                            ->placeholder('https://... (bisa dikosongkan)')
-                            ->maxLength(2048),
+                        FileUpload::make('payment_link')
+                            ->label('Foto Bukti Pembayaran / Nota (Opsional)')
+                            ->helperText('Unggah foto struk/nota pembayaran (bisa dikosongkan).')
+                            ->disk('public')
+                            ->directory('transfers/payments')
+                            ->image()
+                            ->maxSize(4096),
                     ]),
             ]);
     }

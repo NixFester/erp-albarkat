@@ -80,7 +80,11 @@ class CreateSupplierPurchase extends CreateRecord
                     : 0.0;
                 $paymentAmount = round((float) $rawAmount, 2);
                 $paymentNotes = trim((string) ($data['payment_notes'] ?? '')) ?: null;
-                $paymentLink = trim((string) ($data['payment_link'] ?? '')) ?: null;
+                $rawPaymentLink = $data['payment_link'] ?? null;
+                if (is_array($rawPaymentLink)) {
+                    $rawPaymentLink = reset($rawPaymentLink) ?: null;
+                }
+                $paymentLink = trim((string) $rawPaymentLink) ?: null;
 
                 if ($paymentStatus === 'unpaid' && $paymentAmount <= 0) {
                     throw new RuntimeException('Nominal utang wajib diisi lebih dari 0 jika status Belum Bayar.');
@@ -127,6 +131,7 @@ class CreateSupplierPurchase extends CreateRecord
                         'product_transfer_id' => $transfer->id,
                         'description' => 'Utang Supplier: ' . ($supplierName ?: 'Supplier Karpet'),
                         'description_lookup_id' => $lookup->id,
+                        'attachment_path' => $paymentLink,
                         'amount' => $paymentAmount,
                         'notes' => trim("Pembelian #{$transfer->transnumber}" . ($paymentNotes ? " — {$paymentNotes}" : '')),
                         'transaction_date' => $transactionDate->toDateString(),

@@ -12,6 +12,7 @@ use App\Models\ProductTransferPayment;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
@@ -51,10 +52,12 @@ class ViewSupplierPurchase extends ViewRecord
                         ->label('Catatan Pembayaran (Opsional)')
                         ->placeholder('Contoh: Pelunasan transfer BCA / QRIS')
                         ->maxLength(500),
-                    TextInput::make('link')
-                        ->label('Link Bukti Pembayaran (Opsional)')
-                        ->placeholder('https://...')
-                        ->maxLength(2048),
+                    FileUpload::make('link')
+                        ->label('Foto Bukti Pembayaran / Nota (Opsional)')
+                        ->disk('public')
+                        ->directory('transfers/payments')
+                        ->image()
+                        ->maxSize(4096),
                 ])
                 ->action(function (array $data): void {
                     DB::transaction(function () use ($data): void {
@@ -75,12 +78,18 @@ class ViewSupplierPurchase extends ViewRecord
 
                         $amount = InvoiceResource::parseRupiah($data['amount'] ?? 0);
 
+                        $rawLink = $data['link'] ?? null;
+                        if (is_array($rawLink)) {
+                            $rawLink = reset($rawLink) ?: null;
+                        }
+                        $link = trim((string) $rawLink) ?: null;
+
                         ProductTransferPayment::create([
                             'product_transfer_id' => $transfer->id,
                             'payment_method_id' => $method->id,
                             'amount' => $amount > 0 ? $amount : null,
                             'notes' => trim((string) ($data['notes'] ?? '')) ?: 'Pelunasan utang supplier',
-                            'link' => trim((string) ($data['link'] ?? '')) ?: null,
+                            'link' => $link,
                         ]);
 
                         $transfer->update(['payment_status' => $status]);

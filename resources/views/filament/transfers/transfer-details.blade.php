@@ -51,6 +51,19 @@
                         @if (filled($record->pendingPayment->notes))
                             <p class="mt-1 text-xs text-amber-900">{{ $record->pendingPayment->notes }}</p>
                         @endif
+                        @if (filled($record->pendingPayment->attachment_path))
+                            @php
+                                $utangPhotoUrl = \App\Filament\Support\BranchScope::attachmentUrl($record->pendingPayment->attachment_path);
+                            @endphp
+                            @if ($utangPhotoUrl)
+                                <div class="mt-2">
+                                    <a href="{{ $utangPhotoUrl }}" target="_blank" rel="noopener noreferrer" class="inline-flex flex-col items-start gap-1 text-xs font-semibold text-amber-900 underline">
+                                        <img src="{{ $utangPhotoUrl }}" alt="Foto Nota Utang" class="h-24 w-auto rounded-lg border border-amber-300 object-cover shadow-xs" />
+                                        <span>Lihat Foto Nota</span>
+                                    </a>
+                                </div>
+                            @endif
+                        @endif
                     </div>
                 @endif
 
@@ -87,16 +100,32 @@
                                 @endif
 
                                 @if (filled($payment->link))
-                                    <p class="mt-1 text-xs text-[#3B4D45]">
-                                        <span class="font-medium">Link / Referensi:</span>
-                                        @if (str_starts_with($payment->link, 'http://') || str_starts_with($payment->link, 'https://'))
-                                            <a href="{{ $payment->link }}" target="_blank" rel="noopener noreferrer" class="text-[#0E4A36] underline hover:text-[#14634A] break-all">
-                                                {{ $payment->link }}
+                                    @php
+                                        $rawProof = trim((string) $payment->link);
+                                        $proofUrl = \App\Filament\Support\BranchScope::attachmentUrl($rawProof);
+                                        $isHttpUrl = str_starts_with($rawProof, 'http://') || str_starts_with($rawProof, 'https://');
+                                        $isImageProof = ! $isHttpUrl
+                                            || (bool) preg_match('/\.(jpe?g|png|webp|gif)(\?.*)?$/i', $rawProof);
+                                    @endphp
+                                    @if ($isImageProof && $proofUrl)
+                                        <div class="mt-2">
+                                            <a href="{{ $proofUrl }}" target="_blank" rel="noopener noreferrer" class="inline-flex flex-col items-start gap-1 text-xs font-semibold text-[#0E4A36] underline hover:text-[#14634A]">
+                                                <img src="{{ $proofUrl }}" alt="Foto Bukti Pembayaran" class="h-24 w-auto rounded-lg border border-[#D4DDD7] object-cover shadow-xs" />
+                                                <span>Buka Foto Bukti</span>
                                             </a>
-                                        @else
-                                            <span class="text-[#0F241C]">{{ $payment->link }}</span>
-                                        @endif
-                                    </p>
+                                        </div>
+                                    @else
+                                        <p class="mt-1 text-xs text-[#3B4D45]">
+                                            <span class="font-medium">Link / Referensi:</span>
+                                            @if ($isHttpUrl)
+                                                <a href="{{ $rawProof }}" target="_blank" rel="noopener noreferrer" class="text-[#0E4A36] underline hover:text-[#14634A] break-all">
+                                                    {{ $rawProof }}
+                                                </a>
+                                            @else
+                                                <span class="text-[#0F241C]">{{ $rawProof }}</span>
+                                            @endif
+                                        </p>
+                                    @endif
                                 @endif
                             </li>
                         @endforeach
