@@ -4,6 +4,63 @@ namespace App\Filament\Support;
 
 class QtyFormatter
 {
+    /**
+     * Supported selling & inventory units.
+     *
+     * @var array<string, string>
+     */
+    public const UNIT_OPTIONS = [
+        'Pcs' => 'Pcs',
+        'Meter' => 'Meter',
+        'Roll' => 'Roll',
+    ];
+
+    public static function normalizeUnit(?string $unit): string
+    {
+        $clean = mb_strtolower(trim((string) $unit));
+
+        return match ($clean) {
+            'meter', 'm' => 'Meter',
+            'roll', 'rol' => 'Roll',
+            default => 'Pcs',
+        };
+    }
+
+    public static function formatWithUnit(float|int|string|null $qty, ?string $unit = 'Pcs'): string
+    {
+        return static::format($qty) . ' ' . static::normalizeUnit($unit);
+    }
+
+    /**
+     * Summarize a collection of ['qty' => ..., 'unit' => ...] or models with qty & unit.
+     *
+     * @param  iterable<int|string, mixed>  $rows
+     */
+    public static function summarizeUnits(iterable $rows): string
+    {
+        $totals = [];
+        foreach ($rows as $row) {
+            $qty = is_array($row) ? (float) ($row['qty'] ?? 0) : (float) ($row->qty ?? 0);
+            if ($qty <= 0) {
+                continue;
+            }
+            $unitRaw = is_array($row) ? ($row['unit'] ?? 'Pcs') : ($row->unit ?? 'Pcs');
+            $unit = static::normalizeUnit(is_string($unitRaw) ? $unitRaw : null);
+            $totals[$unit] = round(($totals[$unit] ?? 0.0) + $qty, 2);
+        }
+
+        if (empty($totals)) {
+            return '0 Pcs';
+        }
+
+        $parts = [];
+        foreach ($totals as $unit => $sum) {
+            $parts[] = static::format($sum) . ' ' . $unit;
+        }
+
+        return implode(' · ', $parts);
+    }
+
     public static function parse(mixed $value): float
     {
         if ($value === null || $value === '') {

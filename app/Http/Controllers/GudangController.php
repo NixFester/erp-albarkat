@@ -504,6 +504,7 @@ class GudangController extends Controller
                 'varian' => $clean($raw['varian'] ?? ''),
                 'ketebalan' => $clean($raw['ketebalan'] ?? ''),
                 'ukuran' => $clean($raw['ukuran'] ?? ''),
+                'satuan' => QtyFormatter::normalizeUnit($clean($raw['satuan'] ?? $raw['unit'] ?? '')),
                 'harga' => $parseNumber($raw['harga'] ?? null),
                 'qty' => ($raw['qty'] ?? '') === '' || ($raw['qty'] ?? null) === null ? 0 : $raw['qty'],
                 'toko' => $clean($raw['toko'] ?? ''),
@@ -514,7 +515,7 @@ class GudangController extends Controller
                 'varian' => 'required|string|max:255',
                 'ketebalan' => 'nullable|string|max:255',
                 'ukuran' => 'required|string|max:255',
-                'harga' => 'required|numeric|min:0|max:9999999999',
+                'harga' => 'nullable|numeric|min:0|max:9999999999',
                 'qty' => 'required|numeric|min:0|max:1000000',
             ], [
                 'merk.required' => 'MERK wajib diisi',
@@ -578,6 +579,7 @@ class GudangController extends Controller
                 'varian' => $data['varian'],
                 'ketebalan' => $data['ketebalan'],
                 'ukuran' => $data['ukuran'],
+                'satuan' => $data['satuan'],
                 'harga' => $data['harga'],
                 'stocks' => [],
             ];
@@ -654,6 +656,7 @@ class GudangController extends Controller
                 $size = ProductVariantSize::create([
                     'product_variant_id' => $variantIds["$pKey|$vKey"],
                     'size' => $item['ukuran'],
+                    'unit' => $item['satuan'],
                     'price' => $item['harga'],
                 ]);
                 $created['sizes']++;
@@ -1610,6 +1613,7 @@ class GudangController extends Controller
             $printItems = $invoice->items->map(fn ($it) => [
                 'name' => $this->composeItemName($it->product?->name),
                 'qty' => $it->qty,
+                'unit' => QtyFormatter::normalizeUnit($it->unit),
                 'notes' => $this->composeKeterangan(
                     $it->productVariant?->name,
                     $it->productVariant?->ketebalan,
@@ -1648,6 +1652,7 @@ class GudangController extends Controller
                     'ketebalan' => $it->productVariant?->ketebalan,
                     'size' => $it->productVariantSize?->size ?? '-',
                     'qty' => QtyFormatter::normalize((float) $it->qty),
+                    'unit' => QtyFormatter::normalizeUnit($it->unit),
                     'notes' => $it->notes,
                 ])->values(),
             ];
@@ -1675,6 +1680,7 @@ class GudangController extends Controller
             $printItems = $transfer->items->map(fn ($it) => [
                 'name' => $this->composeItemName($it->product?->name),
                 'qty' => $it->qty,
+                'unit' => QtyFormatter::normalizeUnit($it->unit),
                 'notes' => $this->composeKeterangan(
                     $it->productVariant?->name,
                     $it->productVariant?->ketebalan,
@@ -1717,6 +1723,7 @@ class GudangController extends Controller
                     'ketebalan' => $it->productVariant?->ketebalan,
                     'size' => $it->productVariantSize?->size ?? '-',
                     'qty' => QtyFormatter::normalize((float) $it->qty),
+                    'unit' => QtyFormatter::normalizeUnit($it->unit),
                     'notes' => null,
                 ])->values(),
             ];

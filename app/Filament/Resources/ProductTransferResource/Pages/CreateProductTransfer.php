@@ -57,6 +57,7 @@ class CreateProductTransfer extends CreateRecord
             $items[] = [
                 'product_variant_size_id' => (int) $row['product_variant_size_id'],
                 'qty' => QtyFormatter::normalize(QtyFormatter::parse($row['qty'] ?? 0)),
+                'unit' => filled($row['unit'] ?? null) ? QtyFormatter::normalizeUnit((string) $row['unit']) : null,
             ];
         }
 
@@ -128,6 +129,7 @@ class CreateProductTransfer extends CreateRecord
                         'product_variant_id' => $size->variant->id,
                         'product_variant_size_id' => $size->id,
                         'qty' => $item['qty'],
+                        'unit' => $item['unit'] ?? QtyFormatter::normalizeUnit($size->unit),
                     ]);
                 }
 

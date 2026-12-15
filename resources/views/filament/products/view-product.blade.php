@@ -46,23 +46,22 @@
 
                             <div class="mt-4">
                                 <div class="text-xs font-bold uppercase tracking-wide text-[#3B4D45] mb-2">
-                                    Ukuran, Harga &amp; Stok ({{ $stockScopeLabel }})
+                                    Ukuran &amp; Stok ({{ $stockScopeLabel }})
                                 </div>
                                 <div class="space-y-2">
                                     @forelse ($variant['sizes'] as $size)
                                         <div class="flex items-center justify-between rounded-lg border border-[#D4DDD7] bg-gradient-to-r from-[#F4F8F5] to-[#FBF8F0] px-3 py-2 text-sm">
-                                            <div>
+                                            <div class="flex flex-wrap items-center gap-2">
                                                 <span class="font-semibold text-[#0F241C]">{{ $size['size'] }}</span>
-                                                <span class="mx-1.5 text-[#C2CFC7]">|</span>
-                                                <span class="font-bold text-[#0E4A36] tabular-nums">{{ RupiahInput::format($size['price']) }}</span>
+                                                <span class="rounded bg-[#EAF3EE] px-1.5 py-0.5 text-[11px] font-semibold text-[#0E4A36]">{{ $size['unit'] }}</span>
                                                 @if ($canViewCostPrice && ($size['cost_price'] ?? null) !== null)
-                                                    <span class="mt-0.5 inline-flex items-center rounded bg-sky-50 px-1.5 py-0.5 text-[11px] font-semibold text-sky-800 border border-sky-200 tabular-nums">
+                                                    <span class="inline-flex items-center rounded bg-sky-50 px-1.5 py-0.5 text-[11px] font-semibold text-sky-800 border border-sky-200 tabular-nums">
                                                         Modal: {{ RupiahInput::format($size['cost_price']) }}
                                                     </span>
                                                 @endif
                                             </div>
                                             <span class="rounded-md px-2 py-0.5 text-xs font-bold tabular-nums {{ $size['qty'] > 0 ? 'bg-[#0E4A36]/12 text-[#0E4A36]' : 'bg-stone-200 text-stone-700' }}">
-                                                Stok: {{ QtyFormatter::format($size['qty']) }}
+                                                Stok: {{ QtyFormatter::format($size['qty']) }} {{ $size['unit'] }}
                                             </span>
                                         </div>
                                     @empty
@@ -123,11 +122,10 @@
                                 <div class="flex items-center gap-2">
                                     <x-filament::icon icon="heroicon-o-arrows-pointing-out" class="h-4 w-4 text-[#14634A]" />
                                     <span class="font-bold text-[#0F241C]">Ukuran {{ $size['size'] }}</span>
-                                    <span class="text-[#C2CFC7]">·</span>
-                                    <span class="font-semibold text-[#0E4A36] tabular-nums">{{ RupiahInput::format($size['price']) }}</span>
+                                    <span class="rounded bg-white/80 px-2 py-0.5 text-xs font-semibold text-[#0E4A36] border border-[#D4DDD7]">{{ $size['unit'] }}</span>
                                 </div>
                                 <span class="rounded-full bg-[#0E4A36] px-2.5 py-0.5 text-xs font-bold text-white tabular-nums">
-                                    Total: {{ QtyFormatter::format($size['total']) }} pcs
+                                    Total: {{ QtyFormatter::format($size['total']) }} {{ $size['unit'] }}
                                 </span>
                             </div>
 
@@ -140,7 +138,7 @@
                                             <span>{{ $store->name }}</span>
                                         </span>
                                         <span class="rounded-md px-2.5 py-0.5 text-xs font-bold tabular-nums {{ $qty > 0 ? 'bg-emerald-100 text-[#0E4A36]' : 'bg-stone-100 text-[#64746C]' }}">
-                                            {{ QtyFormatter::format($qty) }} pcs
+                                            {{ QtyFormatter::format($qty) }} {{ $size['unit'] }}
                                         </span>
                                     </div>
                                 @endforeach

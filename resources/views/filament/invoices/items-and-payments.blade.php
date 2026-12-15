@@ -28,7 +28,7 @@
                 <tbody class="divide-y divide-[#E4EBE6]">
                     @foreach ($record->items as $item)
                         @php
-                            $isDiscounted = $item->catalog_price !== null && (float) $item->price < (float) $item->catalog_price;
+                            $isDiscounted = $item->catalog_price !== null && (float) $item->catalog_price > 0 && (float) $item->price < (float) $item->catalog_price;
                         @endphp
                         <tr class="hover:bg-[#F2F8F4]">
                             <td class="px-4 py-3">
@@ -38,11 +38,11 @@
                                 </span>
                             </td>
                             <td class="px-4 py-3 text-right tabular-nums text-[#0F241C]">
-                                {{ QtyFormatter::format($item->qty) }}
+                                {{ QtyFormatter::formatWithUnit($item->qty, $item->unit) }}
                             </td>
                             <td class="px-4 py-3 text-right tabular-nums {{ $isSuperAdmin && $isDiscounted ? 'font-semibold text-[#925E0A]' : 'text-[#0F241C]' }}">
                                 <span class="block">{{ RupiahInput::format($item->price) }}</span>
-                                @if ($isSuperAdmin && $item->catalog_price !== null)
+                                @if ($isSuperAdmin && $item->catalog_price !== null && (float) $item->catalog_price > 0)
                                     <span class="block text-xs text-[#3B4D45]">
                                         Katalog: {{ RupiahInput::format($item->catalog_price) }}
                                     </span>

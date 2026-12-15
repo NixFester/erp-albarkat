@@ -85,7 +85,7 @@ class InvoiceResource extends Resource
                             ->dehydrated()
                             ->required()
                             ->live()
-                            ->afterStateUpdated(fn (Set $set) => $set('items', [['product_variant_size_id' => null, 'qty' => 1, 'price' => null]])),
+                            ->afterStateUpdated(fn (Set $set) => $set('items', [['product_variant_size_id' => null, 'qty' => 1, 'unit' => 'Pcs', 'price' => null]])),
                         DatePicker::make('transaction_date')
                             ->label('Tanggal Transaksi')
                             ->prefixIcon('heroicon-o-calendar-days')
@@ -134,13 +134,17 @@ class InvoiceResource extends Resource
                                     ->afterStateUpdated(function (?string $state, Set $set): void {
                                         if (! $state) {
                                             $set('price', null);
+                                            $set('unit', 'Pcs');
 
                                             return;
                                         }
 
                                         $size = ProductVariantSize::find($state);
                                         if ($size) {
-                                            $set('price', number_format((float) $size->price, 0, ',', '.'));
+                                            $set('unit', QtyFormatter::normalizeUnit($size->unit));
+                                            $set('price', ($size->price !== null && (float) $size->price > 0)
+                                                ? number_format((float) $size->price, 0, ',', '.')
+                                                : null);
                                         }
                                     }),
                                 TextInput::make('qty')
@@ -151,6 +155,11 @@ class InvoiceResource extends Resource
                                     ->default(1)
                                     ->required()
                                     ->live(onBlur: true),
+                                Select::make('unit')
+                                    ->label('Satuan')
+                                    ->options(QtyFormatter::UNIT_OPTIONS)
+                                    ->default('Pcs')
+                                    ->required(),
                                 RupiahInput::make('price', 'Harga Satuan')
                                     ->required()
                                     ->live(onBlur: true),
@@ -405,7 +414,9 @@ class InvoiceResource extends Resource
     public static function hasBelowCatalogItem(Invoice $record): bool
     {
         return $record->items->contains(
-            fn ($item): bool => $item->catalog_price !== null && (float) $item->price < (float) $item->catalog_price
+            fn ($item): bool => $item->catalog_price !== null
+                && (float) $item->catalog_price > 0
+                && (float) $item->price < (float) $item->catalog_price
         );
     }
 
@@ -434,12 +445,12 @@ class InvoiceResource extends Resource
             }
 
             $options[$size->id] = sprintf(
-                '%s — %s (%s) | Stok: %s | %s',
+                '%s — %s (%s) | Stok: %s %s',
                 $product->name,
                 $variant->name,
                 $size->size,
                 QtyFormatter::format($inv->qty),
-                RupiahInput::format($size->price),
+                QtyFormatter::normalizeUnit($size->unit),
             );
         }
 

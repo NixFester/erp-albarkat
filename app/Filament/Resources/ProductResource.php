@@ -11,6 +11,7 @@ use App\Models\User;
 use BackedEnum;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
@@ -119,7 +120,7 @@ class ProductResource extends Resource
                                     ->image()
                                     ->maxSize(4096),
                                 Repeater::make('sizes')
-                                    ->label('Ukuran & Harga Katalog')
+                                    ->label('Ukuran, Satuan & Harga Pokok')
                                     ->relationship()
                                     ->minItems(1)
                                     ->defaultItems(1)
@@ -132,10 +133,13 @@ class ProductResource extends Resource
                                             ->placeholder('Contoh: 200x300')
                                             ->required()
                                             ->maxLength(100),
-                                        RupiahInput::make('price', 'Harga Katalog')
+                                        Select::make('unit')
+                                            ->label('Satuan Default')
+                                            ->options(QtyFormatter::UNIT_OPTIONS)
+                                            ->default('Pcs')
                                             ->required(),
-                                        RupiahInput::make('cost_price', 'Harga Modal / Pokok')
-                                            ->helperText('Hanya terlihat oleh Super Admin, Gudang, dan Keuangan.')
+                                        RupiahInput::make('cost_price', 'Harga Pokok / Modal')
+                                            ->helperText('Bisa dikosongkan. Hanya terlihat oleh Super Admin, Gudang, dan Keuangan.')
                                             ->visible(fn (): bool => static::canViewCostPrice()),
                                     ]),
                             ]),
@@ -182,37 +186,21 @@ class ProductResource extends Resource
                 TextColumn::make('total_stock')
                     ->label('Total Stok' . (static::canViewAllStoreStocks() ? ' (Semua Cabang)' : ' (' . (Auth::user()?->store?->name ?? 'Cabang Ini') . ')'))
                     ->state(function (Product $record): string {
-                        $sum = $record->variants->sum(
-                            fn ($variant) => $variant->sizes->sum(
-                                fn ($size) => $size->inventory->sum('qty')
-                            )
-                        );
+                        $rows = [];
+                        foreach ($record->variants as $variant) {
+                            foreach ($variant->sizes as $size) {
+                                $rows[] = [
+                                    'qty' => (float) $size->inventory->sum('qty'),
+                                    'unit' => $size->unit ?? 'Pcs',
+                                ];
+                            }
+                        }
 
-                        return QtyFormatter::format($sum) . ' pcs';
+                        return QtyFormatter::summarizeUnits($rows);
                     })
                     ->badge()
                     ->icon('heroicon-m-archive-box')
                     ->color(fn (Product $record): string => $record->variants->sum(fn ($v) => $v->sizes->sum(fn ($s) => $s->inventory->sum('qty'))) > 0 ? 'success' : 'gray'),
-                TextColumn::make('price_range')
-                    ->label('Rentang Harga Katalog')
-                    ->icon('heroicon-o-tag')
-                    ->state(function (Product $record): string {
-                        $prices = $record->variants
-                            ->flatMap(fn ($v) => $v->sizes->pluck('price'))
-                            ->filter(fn ($p) => $p !== null)
-                            ->map(fn ($p) => (float) $p);
-
-                        if ($prices->isEmpty()) {
-                            return '-';
-                        }
-
-                        $min = $prices->min();
-                        $max = $prices->max();
-
-                        return $min === $max
-                            ? RupiahInput::format($min)
-                            : RupiahInput::format($min) . ' – ' . RupiahInput::format($max);
-                    }),
             ])
             ->filters([
                 TernaryFilter::make('in_stock')

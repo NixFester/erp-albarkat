@@ -187,9 +187,9 @@
         <thead>
             <tr>
                 <th style="width: 34%;">Deskripsi Barang</th>
-                <th style="width: 22%;">Catatan</th>
+                <th style="width: 18%;">Catatan</th>
                 <th class="text-right" style="width: 16%;">Harga (Rp)</th>
-                <th class="text-center" style="width: 8%;">JML</th>
+                <th class="text-center" style="width: 12%;">JML</th>
                 <th class="text-right" style="width: 20%;">Total (Rp)</th>
             </tr>
         </thead>
@@ -211,7 +211,7 @@
                     <td style="font-weight: bold;">{{ $desc ?: '—' }}</td>
                     <td class="text-muted">{{ $item->notes ?: '-' }}</td>
                     <td class="text-right">{{ $fmtRp($item->price) }}</td>
-                    <td class="text-center">{{ \App\Filament\Support\QtyFormatter::format($item->qty) }}</td>
+                    <td class="text-center">{{ \App\Filament\Support\QtyFormatter::formatWithUnit($item->qty, $item->unit) }}</td>
                     <td class="text-right" style="font-weight: bold;">{{ $fmtRp($item->subtotal) }}</td>
                 </tr>
             @endforeach

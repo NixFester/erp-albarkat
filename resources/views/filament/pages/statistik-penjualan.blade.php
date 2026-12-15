@@ -115,7 +115,7 @@
                     </span>
                 </div>
                 <div class="mt-2.5 text-2xl font-bold text-[#0F241C] tabular-nums">
-                    {{ QtyFormatter::format($stats['total_items_sold']) }} pcs
+                    {{ $stats['items_sold_summary'] }}
                 </div>
                 <div class="mt-2 flex items-center gap-1 text-xs font-medium text-[#14634A]">
                     <x-filament::icon icon="heroicon-m-cursor-arrow-rays" class="h-3.5 w-3.5" />
@@ -261,7 +261,7 @@
                                             @endif
                                             <span class="block text-xs text-[#3B4D45] tabular-nums">{{ $row['date'] }}</span>
                                         </td>
-                                        <td class="px-4 py-3 text-right font-semibold tabular-nums text-[#0F241C]">{{ QtyFormatter::format($row['qty']) }} pcs</td>
+                                        <td class="px-4 py-3 text-right font-semibold tabular-nums text-[#0F241C]">{{ QtyFormatter::formatWithUnit($row['qty'], $row['unit'] ?? 'Pcs') }}</td>
                                         <td class="px-4 py-3 text-right font-bold tabular-nums text-[#0E4A36]">{{ RupiahInput::format($row['subtotal']) }}</td>
                                     </tr>
                                 @empty
@@ -391,7 +391,7 @@
                                 <div class="h-full bg-gradient-to-r from-[#0E4A36] via-[#167355] to-[#D4A853] rounded-md" style="width: {{ $pct }}%"></div>
                             </div>
                             <div class="w-40 shrink-0 text-right font-bold text-[#0F241C] tabular-nums">
-                                {{ $metric === 'qty' ? QtyFormatter::format($day['qty']) . ' pcs' : RupiahInput::format($day['revenue']) }}
+                                {{ $metric === 'qty' ? ($day['qty_summary'] ?? QtyFormatter::format($day['qty'])) : RupiahInput::format($day['revenue']) }}
                             </div>
                         </button>
                     @endforeach

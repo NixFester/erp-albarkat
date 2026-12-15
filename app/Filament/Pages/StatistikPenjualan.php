@@ -78,6 +78,7 @@ class StatistikPenjualan extends Page
                             'items.product',
                             'items.productVariant',
                             'items.productVariantSize',
+                            'payments.paymentMethod',
                             'fromStore',
                             'user',
                         ])
@@ -94,7 +95,7 @@ class StatistikPenjualan extends Page
                         branchLabel: $branchLabel,
                         periodLabel: $periodLabel,
                         createdBy: Auth::user()?->name ?? '-',
-                        includeCostPrice: ProductResource::canViewCostPrice(),
+                        includeCostPrice: true,
                     );
 
                     return SalesReportExcelBuilder::download(
@@ -192,20 +193,20 @@ class StatistikPenjualan extends Page
         $totalInvoices = $invoices->count();
         $averageOrderValue = $totalInvoices > 0 ? ($totalRevenue / $totalInvoices) : 0.0;
 
-        // Query 2: Items (for qty + cost_price commission classification without fan-out)
+        // Query 2: Items (for qty + unit + cost_price commission classification without fan-out)
         $items = empty($invoiceIds)
             ? collect()
             : InvoiceItem::with('productVariantSize:id,cost_price')
                 ->whereIn('invoice_id', $invoiceIds)
-                ->get(['id', 'invoice_id', 'product_variant_size_id', 'qty', 'cost_price']);
+                ->get(['id', 'invoice_id', 'product_variant_size_id', 'qty', 'unit', 'cost_price']);
         $qtyByInvoice = $items->groupBy('invoice_id')->map(fn ($rows) => QtyFormatter::normalize((float) $rows->sum('qty')));
         $totalItemsSold = QtyFormatter::normalize((float) $items->sum('qty'));
+        $itemsSoldSummary = QtyFormatter::summarizeUnits($items);
 
         $itemsByInvoice = $items->groupBy('invoice_id');
         foreach ($invoices as $inv) {
             $inv->setRelation('items', $itemsByInvoice->get($inv->id, collect()));
         }
-        $commissionSummary = SalesReportExcelBuilder::summarize($invoices);
 
         // Daily aggregation in PHP (100% SQLite + MySQL compatible)
         $daily = [];
@@ -226,7 +227,15 @@ class StatistikPenjualan extends Page
 
             $daily[$dateKey]['revenue'] += (float) $inv->total_amount;
             $daily[$dateKey]['qty'] = QtyFormatter::normalize((float) $daily[$dateKey]['qty'] + (float) ($qtyByInvoice[$inv->id] ?? 0));
+            $daily[$dateKey]['unit_rows'] = array_merge(
+                $daily[$dateKey]['unit_rows'] ?? [],
+                $inv->items->map(fn ($it) => ['qty' => (float) $it->qty, 'unit' => $it->unit])->all(),
+            );
             $daily[$dateKey]['invoices'] += 1;
+        }
+        foreach ($daily as $dateKey => $dayRow) {
+            $daily[$dateKey]['qty_summary'] = QtyFormatter::summarizeUnits($dayRow['unit_rows'] ?? []);
+            unset($daily[$dateKey]['unit_rows']);
         }
         ksort($daily);
 
@@ -249,6 +258,12 @@ class StatistikPenjualan extends Page
                 ->whereIn('invoice_id', $invoiceIds)
                 ->get();
 
+        $paymentsByInvoice = $payments->groupBy('invoice_id');
+        foreach ($invoices as $inv) {
+            $inv->setRelation('payments', $paymentsByInvoice->get($inv->id, collect()));
+        }
+        $commissionSummary = SalesReportExcelBuilder::summarize($invoices);
+
         $methodBreakdown = [];
         foreach ($payments as $pay) {
             $methodName = $pay->paymentMethod?->name ?? 'Lainnya';
@@ -267,9 +282,12 @@ class StatistikPenjualan extends Page
             }
         }
 
+        $commissionSummary = SalesReportExcelBuilder::summarize($invoices);
+
         return [
             'total_revenue' => $totalRevenue,
             'total_items_sold' => $totalItemsSold,
+            'items_sold_summary' => $itemsSoldSummary,
             'total_invoices' => $totalInvoices,
             'average_order_value' => $averageOrderValue,
             'daily' => array_values($daily),
@@ -317,7 +335,7 @@ class StatistikPenjualan extends Page
             return [
                 'mode' => 'items',
                 'title' => 'Detail Karpet Terjual',
-                'subtitle' => QtyFormatter::format($items->sum('qty')) . ' pcs terjual dari ' . count($invoiceIds) . ' invoice',
+                'subtitle' => QtyFormatter::summarizeUnits($items) . ' terjual dari ' . count($invoiceIds) . ' invoice',
                 'rows' => $items->map(function (InvoiceItem $item): array {
                     $inv = $item->invoice;
 
@@ -329,6 +347,7 @@ class StatistikPenjualan extends Page
                         'product' => $item->product?->name ?? '-',
                         'variant_size' => trim(($item->productVariant?->name ?? '-') . ' (' . ($item->productVariantSize?->size ?? '-') . ')'),
                         'qty' => QtyFormatter::normalize((float) $item->qty),
+                        'unit' => QtyFormatter::normalizeUnit($item->unit),
                         'price' => (float) $item->price,
                         'subtotal' => (float) $item->subtotal,
                     ];

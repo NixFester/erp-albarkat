@@ -362,6 +362,7 @@ class SalesController extends Controller
                 'items.*.product_variant_id' => 'required|exists:product_variants,id',
                 'items.*.product_variant_size_id' => 'required|exists:product_variant_sizes,id',
                 'items.*.qty' => 'required|numeric|gt:0',
+                'items.*.unit' => 'nullable|string|in:Pcs,Meter,Roll',
                 'items.*.price' => 'required|numeric|min:0',
                 'items.*.notes' => 'nullable|string',
                 'payments' => 'nullable|array|max:1',
@@ -458,8 +459,9 @@ class SalesController extends Controller
                 $normQty = QtyFormatter::normalize((float) $item['qty']);
                 $subtotal = round($normQty * (float) $item['price'], 2);
                 $size = $sizePrices->get((int) $item['product_variant_size_id']);
-                $catalogPrice = $size?->price !== null ? (float) $size->price : null;
+                $catalogPrice = ($size?->price !== null && (float) $size->price > 0) ? (float) $size->price : null;
                 $costPrice = $size?->cost_price !== null ? (float) $size->cost_price : null;
+                $unit = QtyFormatter::normalizeUnit($item['unit'] ?? $size?->unit);
 
                 if ($catalogPrice !== null && (float) $item['price'] < $catalogPrice) {
                     $label = implode(' - ', array_filter([
@@ -480,6 +482,7 @@ class SalesController extends Controller
                     'product_variant_id' => $item['product_variant_id'],
                     'product_variant_size_id' => $item['product_variant_size_id'],
                     'qty' => $normQty,
+                    'unit' => $unit,
                     'price' => $item['price'],
                     'catalog_price' => $catalogPrice,
                     'cost_price' => $costPrice,
@@ -493,6 +496,7 @@ class SalesController extends Controller
                     'product_variant_id' => $item['product_variant_id'],
                     'product_variant_size_id' => $item['product_variant_size_id'],
                     'qty' => $normQty,
+                    'unit' => $unit,
                 ]);
 
                 $invoiceItem->product_transfer_item_id = $transferItem->id;
@@ -851,6 +855,7 @@ class SalesController extends Controller
             'invoices.*.items.*.product_variant_id' => 'required|exists:product_variants,id',
             'invoices.*.items.*.product_variant_size_id' => 'required|exists:product_variant_sizes,id',
             'invoices.*.items.*.qty' => 'required|numeric|gt:0',
+            'invoices.*.items.*.unit' => 'nullable|string|in:Pcs,Meter,Roll',
             'invoices.*.items.*.price' => 'required|numeric|min:0',
             'invoices.*.payments' => 'required|array|min:1',
             'invoices.*.payments.*.payment_method_id' => 'required|exists:payment_methods,id',
@@ -944,8 +949,9 @@ class SalesController extends Controller
                     $normQty = QtyFormatter::normalize((float) $item['qty']);
                     $subtotal = round($normQty * (float) $item['price'], 2);
                     $size = $sizePrices->get((int) $item['product_variant_size_id']);
-                    $catalogPrice = $size?->price !== null ? (float) $size->price : null;
+                    $catalogPrice = ($size?->price !== null && (float) $size->price > 0) ? (float) $size->price : null;
                     $costPrice = $size?->cost_price !== null ? (float) $size->cost_price : null;
+                    $unit = QtyFormatter::normalizeUnit($item['unit'] ?? $size?->unit);
 
                     if ($catalogPrice !== null && (float) $item['price'] < $catalogPrice) {
                         $label = implode(' - ', array_filter([
@@ -967,6 +973,7 @@ class SalesController extends Controller
                         'product_variant_id' => $item['product_variant_id'],
                         'product_variant_size_id' => $item['product_variant_size_id'],
                         'qty' => $normQty,
+                        'unit' => $unit,
                         'price' => $item['price'],
                         'catalog_price' => $catalogPrice,
                         'cost_price' => $costPrice,
@@ -980,6 +987,7 @@ class SalesController extends Controller
                         'product_variant_id' => $item['product_variant_id'],
                         'product_variant_size_id' => $item['product_variant_size_id'],
                         'qty' => $normQty,
+                        'unit' => $unit,
                     ]);
 
                     // Link invoice item to transfer item

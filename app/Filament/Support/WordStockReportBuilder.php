@@ -22,7 +22,7 @@ class WordStockReportBuilder
         string $subtitle,
         array $headers,
         array $rows,
-        int $totalStock,
+        float|int $totalStock,
     ): PhpWord {
         $phpWord = new PhpWord;
         $phpWord->getSettings()->setThemeFontLang(new \PhpOffice\PhpWord\Style\Language('id-ID'));
@@ -86,9 +86,20 @@ class WordStockReportBuilder
         // Column proportions (total ~15500 twips for A4 landscape)
         $colWidths = [2400, 2600, 1400, 1700, 2200, 2400, 1200];
 
+        $priceColIdx = null;
+        $qtyColIdx = null;
+        foreach ($headers as $idx => $heading) {
+            $normHeading = mb_strtolower(trim((string) $heading));
+            if ($normHeading === 'harga') {
+                $priceColIdx = $idx;
+            } elseif ($normHeading === 'qty') {
+                $qtyColIdx = $idx;
+            }
+        }
+
         $table->addRow(360, ['tblHeader' => true]);
         foreach ($headers as $idx => $heading) {
-            $isNumeric = in_array($idx, [4, 6], true);
+            $isNumeric = ($idx === $priceColIdx || $idx === $qtyColIdx);
             $cell = $table->addCell($colWidths[$idx] ?? 2000, [
                 'bgColor' => '14634A',
                 'valign' => 'center',
@@ -108,11 +119,11 @@ class WordStockReportBuilder
 
             foreach ($headers as $colIdx => $unused) {
                 $raw = $row[$colIdx] ?? '';
-                if ($colIdx === 4) {
+                if ($colIdx === $priceColIdx) {
                     $text = RupiahInput::format((float) $raw);
                     $align = Jc::END;
-                } elseif ($colIdx === 6) {
-                    $text = number_format((int) $raw, 0, ',', '.');
+                } elseif ($colIdx === $qtyColIdx) {
+                    $text = QtyFormatter::format((float) $raw);
                     $align = Jc::END;
                 } else {
                     $text = (string) $raw;
@@ -133,9 +144,12 @@ class WordStockReportBuilder
 
         // Totals Row
         $table->addRow(340, ['cantSplit' => true]);
-        $totals = ['TOTAL STOK', '', '', '', '', '', number_format($totalStock, 0, ',', '.')];
+        $totals = array_fill(0, max(1, count($headers)), '');
+        $totals[0] = 'TOTAL STOK';
+        $qtyTargetIdx = $qtyColIdx ?? (count($totals) - 1);
+        $totals[$qtyTargetIdx] = QtyFormatter::format($totalStock);
         foreach ($totals as $colIdx => $val) {
-            $isNumeric = $colIdx === 6;
+            $isNumeric = ($colIdx === $qtyTargetIdx);
             $cell = $table->addCell($colWidths[$colIdx] ?? 2000, [
                 'bgColor' => 'FBF6EC',
                 'borderTopSize' => 12,

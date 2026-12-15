@@ -49,7 +49,6 @@ class ListProducts extends ListRecords
                         headers: $export['headers'],
                         rows: $export['rows'],
                         options: [
-                            'currencyColumns' => [4],
                             'decimalColumns' => [6],
                             'totalsRow' => ['TOTAL STOK', '', '', '', '', '', $export['total_stock']],
                         ],
@@ -90,7 +89,7 @@ class ListProducts extends ListRecords
                 ->visible(fn (): bool => in_array(Auth::user()?->role, ['super_admin', 'admin_gudang'], true))
                 ->form([
                     FileUpload::make('file')
-                        ->label('File Excel / CSV (Kolom: Merk, Varian, Ketebalan, Ukuran, Harga, Qty, Toko)')
+                        ->label('File Excel / CSV (Kolom: Merk, Varian, Ketebalan, Ukuran, Satuan, Qty, Toko — opsional: Harga Pokok)')
                         ->disk('local')
                         ->directory('tmp-imports')
                         ->acceptedFileTypes([
@@ -185,11 +184,14 @@ class ListProducts extends ListRecords
                         $varian = $clean($row[$colMap['varian'] ?? 'B'] ?? '');
                         $ketebalan = $clean($row[$colMap['ketebalan'] ?? 'C'] ?? '');
                         $ukuran = $clean($row[$colMap['ukuran'] ?? 'D'] ?? '');
-                        $rawHarga = $row[$colMap['harga'] ?? 'E'] ?? 0;
+                        $satuanCol = $colMap['satuan'] ?? $colMap['unit'] ?? null;
+                        $satuan = $satuanCol !== null ? QtyFormatter::normalizeUnit($clean($row[$satuanCol] ?? '')) : 'Pcs';
+                        $hargaCol = $colMap['harga'] ?? $colMap['harga jual'] ?? $colMap['harga katalog'] ?? null;
+                        $rawHarga = $hargaCol !== null ? ($row[$hargaCol] ?? null) : null;
                         $rawQty = $row[$colMap['qty'] ?? 'G'] ?? ($row[$colMap['qty'] ?? 'F'] ?? 0);
                         $toko = $clean($row[$colMap['toko'] ?? 'F'] ?? '');
 
-                        // Support both [Merk, Varian, Ketebalan, Ukuran, Harga, Toko, Qty] and [Merk, Varian, Ketebalan, Ukuran, Harga, Qty, Toko]
+                        // Support both [..., Toko, Qty] and [..., Qty, Toko]
                         if (isset($colMap['toko']) && isset($colMap['qty'])) {
                             $toko = $clean($row[$colMap['toko']] ?? '');
                             $rawQty = $row[$colMap['qty']] ?? 0;
@@ -213,9 +215,9 @@ class ListProducts extends ListRecords
                             continue;
                         }
 
-                        $digitsHarga = preg_replace('/[^0-9]/', '', (string) $rawHarga);
-                        $harga = $digitsHarga === '' ? 0.0 : (float) $digitsHarga;
-                        $costCol = $colMap['harga modal'] ?? $colMap['harga pokok'] ?? $colMap['modal'] ?? null;
+                        $digitsHarga = $rawHarga !== null ? preg_replace('/[^0-9]/', '', (string) $rawHarga) : '';
+                        $harga = ($digitsHarga === '' || $digitsHarga === null) ? null : (float) $digitsHarga;
+                        $costCol = $colMap['harga pokok'] ?? $colMap['harga modal'] ?? $colMap['modal'] ?? null;
                         $costPrice = null;
                         if ($costCol !== null && isset($row[$costCol]) && trim((string) $row[$costCol]) !== '') {
                             $digitsModal = preg_replace('/[^0-9]/', '', (string) $row[$costCol]);
@@ -235,7 +237,7 @@ class ListProducts extends ListRecords
                             $storeId = $matchedStore->id;
                         }
 
-                        $parsed[] = compact('merk', 'varian', 'ketebalan', 'ukuran', 'harga', 'costPrice', 'qty', 'storeId');
+                        $parsed[] = compact('merk', 'varian', 'ketebalan', 'ukuran', 'satuan', 'harga', 'costPrice', 'qty', 'storeId');
                     }
 
                     if (! empty($errors)) {
@@ -270,7 +272,10 @@ class ListProducts extends ListRecords
                                 ['product_id' => $product->id, 'name' => $item['varian']],
                                 ['ketebalan' => $item['ketebalan'] ?: null]
                             );
-                            $sizeAttributes = ['price' => $item['harga']];
+                            $sizeAttributes = [
+                                'unit' => $item['satuan'],
+                                'price' => $item['harga'],
+                            ];
                             if ($canPersistCostPrice && $item['costPrice'] !== null) {
                                 $sizeAttributes['cost_price'] = $item['costPrice'];
                             }
@@ -344,6 +349,7 @@ class ListProducts extends ListRecords
         foreach ($products as $product) {
             foreach ($product->variants as $variant) {
                 foreach ($variant->sizes as $size) {
+                    $unit = QtyFormatter::normalizeUnit($size->unit);
                     $inventories = $size->inventory;
                     if ($inventories->isEmpty()) {
                         if (! $canViewAll) {
@@ -355,7 +361,7 @@ class ListProducts extends ListRecords
                             $variant->name,
                             $variant->ketebalan ?? '',
                             $size->size,
-                            (float) $size->price,
+                            $unit,
                             '-',
                             0,
                         ];
@@ -374,7 +380,7 @@ class ListProducts extends ListRecords
                             $variant->name,
                             $variant->ketebalan ?? '',
                             $size->size,
-                            (float) $size->price,
+                            $unit,
                             $inv->store?->name ?? '',
                             $qty,
                         ];
@@ -384,7 +390,7 @@ class ListProducts extends ListRecords
         }
 
         return [
-            'headers' => ['Merk', 'Varian', 'Ketebalan', 'Ukuran', 'Harga', 'Toko', 'Qty'],
+            'headers' => ['Merk', 'Varian', 'Ketebalan', 'Ukuran', 'Satuan', 'Toko', 'Qty'],
             'rows' => $rows,
             'total_stock' => $totalStock,
             'subtitle' => sprintf(

@@ -15,6 +15,7 @@ class InvoiceItem extends Model
         'product_variant_id',
         'product_variant_size_id',
         'qty',
+        'unit',
         'price',
         'catalog_price',
         'cost_price',

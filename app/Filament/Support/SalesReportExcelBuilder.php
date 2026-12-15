@@ -41,7 +41,70 @@ class SalesReportExcelBuilder
     }
 
     /**
-     * Summarize active (non-cancelled) invoices into 5% and 10% sales & commission totals.
+     * Split an invoice's total sales across EDC, CASH, TRANSFER, QRIS, and remaining PIUTANG
+     * so that edc + cash + transfer + qris + piutang === total_sales.
+     *
+     * @return array{edc: float, cash: float, transfer: float, qris: float, piutang: float}
+     */
+    public static function classifyPayments(Invoice $invoice): array
+    {
+        $totalSales = round(max(0.0, (float) $invoice->total_amount), 2);
+        $buckets = [
+            'edc' => 0.0,
+            'cash' => 0.0,
+            'transfer' => 0.0,
+            'qris' => 0.0,
+            'piutang' => 0.0,
+        ];
+
+        $remainingAllowance = $totalSales;
+
+        foreach ($invoice->payments as $payment) {
+            $amount = round(max(0.0, (float) $payment->amount), 2);
+            if ($amount <= 0 || $remainingAllowance <= 0) {
+                continue;
+            }
+
+            $allocated = min($amount, $remainingAllowance);
+            $remainingAllowance = round($remainingAllowance - $allocated, 2);
+
+            $methodName = mb_strtolower(trim((string) ($payment->paymentMethod?->name ?? '')));
+            if (str_contains($methodName, 'qris')) {
+                $buckets['qris'] += $allocated;
+            } elseif (str_contains($methodName, 'cash') || str_contains($methodName, 'tunai')) {
+                $buckets['cash'] += $allocated;
+            } elseif (
+                str_contains($methodName, 'debit')
+                || str_contains($methodName, 'credit')
+                || str_contains($methodName, 'kredit')
+                || str_contains($methodName, 'edc')
+                || str_contains($methodName, 'kartu')
+            ) {
+                $buckets['edc'] += $allocated;
+            } else {
+                $buckets['transfer'] += $allocated;
+            }
+        }
+
+        // Fallback if paid_amount was recorded directly without payment rows
+        $recordedPaid = round($buckets['edc'] + $buckets['cash'] + $buckets['transfer'] + $buckets['qris'], 2);
+        if ($recordedPaid <= 0 && (float) $invoice->paid_amount > 0) {
+            $fallbackPaid = min($totalSales, round((float) $invoice->paid_amount, 2));
+            $buckets['cash'] += $fallbackPaid;
+            $recordedPaid = $fallbackPaid;
+        }
+
+        $buckets['piutang'] = round(max(0.0, $totalSales - $recordedPaid), 2);
+
+        foreach ($buckets as $k => $val) {
+            $buckets[$k] = round($val, 2);
+        }
+
+        return $buckets;
+    }
+
+    /**
+     * Summarize active (non-cancelled) invoices into 5%/10% commissions and payment method totals.
      *
      * @param  iterable<int, Invoice>  $invoices
      * @return array{
@@ -53,6 +116,11 @@ class SalesReportExcelBuilder
      *     total_commission: float,
      *     count_5: int,
      *     count_10: int,
+     *     total_edc: float,
+     *     total_cash: float,
+     *     total_transfer: float,
+     *     total_qris: float,
+     *     total_piutang: float,
      * }
      */
     public static function summarize(iterable $invoices): array
@@ -61,6 +129,11 @@ class SalesReportExcelBuilder
         $total10 = 0.0;
         $count5 = 0;
         $count10 = 0;
+        $totalEdc = 0.0;
+        $totalCash = 0.0;
+        $totalTransfer = 0.0;
+        $totalQris = 0.0;
+        $totalPiutang = 0.0;
 
         foreach ($invoices as $invoice) {
             if ($invoice->is_cancelled) {
@@ -75,6 +148,13 @@ class SalesReportExcelBuilder
                 $total5 += $classified['total_sales'];
                 $count5++;
             }
+
+            $payBuckets = static::classifyPayments($invoice);
+            $totalEdc += $payBuckets['edc'];
+            $totalCash += $payBuckets['cash'];
+            $totalTransfer += $payBuckets['transfer'];
+            $totalQris += $payBuckets['qris'];
+            $totalPiutang += $payBuckets['piutang'];
         }
 
         $total5 = round($total5, 2);
@@ -92,11 +172,16 @@ class SalesReportExcelBuilder
             'total_commission' => round($commission5 + $commission10, 2),
             'count_5' => $count5,
             'count_10' => $count10,
+            'total_edc' => round($totalEdc, 2),
+            'total_cash' => round($totalCash, 2),
+            'total_transfer' => round($totalTransfer, 2),
+            'total_qris' => round($totalQris, 2),
+            'total_piutang' => round($totalPiutang, 2),
         ];
     }
 
     /**
-     * Build the client-formatted SALES REPORT DETAIL workbook with 5% and 10% columns.
+     * Build the full 18-column SALES REPORT DETAIL workbook (A..R) matching the client's format.
      *
      * @param  iterable<int, Invoice>  $invoices
      */
@@ -123,31 +208,42 @@ class SalesReportExcelBuilder
         $sheet->setTitle('Sales Report Detail');
         $sheet->setShowGridlines(true);
 
-        // Column index map (1-based)
-        $colTanggal = 1;
-        $colNoInv = 2;
-        $colCustomer = 3;
-        $colBarang = 4;
-        $colQty = 5;
-        $colHargaPokok = $includeCostPrice ? 6 : null;
-        $colHargaSatuan = $includeCostPrice ? 7 : 6;
-        $colSubTotal = $colHargaSatuan + 1;
-        $colTotalSales = $colHargaSatuan + 2;
-        $col5 = $colHargaSatuan + 3;
-        $col10 = $colHargaSatuan + 4;
-        $colGrand = $colHargaSatuan + 5;
+        // Column index map (1-based): A..R when $includeCostPrice = true
+        $colTanggal = 1; // A
+        $colNoInv = 2; // B
+        $colCustomer = 3; // C
+        $colBarang = 4; // D
+        $colQty = 5; // E
+        $colSatuan = 6; // F
+        $colHargaPokok = $includeCostPrice ? 7 : null; // G
+        $colHargaSatuan = $includeCostPrice ? 8 : 7; // H
+        $colSubTotal = $colHargaSatuan + 1; // I
+        $colTotalSales = $colHargaSatuan + 2; // J
+        $col5 = $colHargaSatuan + 3; // K
+        $col10 = $colHargaSatuan + 4; // L
+        $colGrand = $colHargaSatuan + 5; // M
+        $colEdc = $colHargaSatuan + 6; // N
+        $colCash = $colHargaSatuan + 7; // O
+        $colTransfer = $colHargaSatuan + 8; // P
+        $colQris = $colHargaSatuan + 9; // Q
+        $colPiutang = $colHargaSatuan + 10; // R
 
-        $lastColLetter = Coordinate::stringFromColumnIndex($colGrand);
+        $lastColLetter = Coordinate::stringFromColumnIndex($colPiutang);
         $colHargaSatuanLetter = Coordinate::stringFromColumnIndex($colHargaSatuan);
+        $colSubTotalLetter = Coordinate::stringFromColumnIndex($colSubTotal);
         $colTotalSalesLetter = Coordinate::stringFromColumnIndex($colTotalSales);
         $col5Letter = Coordinate::stringFromColumnIndex($col5);
         $col10Letter = Coordinate::stringFromColumnIndex($col10);
         $colGrandLetter = Coordinate::stringFromColumnIndex($colGrand);
+        $colEdcLetter = Coordinate::stringFromColumnIndex($colEdc);
+        $colPiutangLetter = Coordinate::stringFromColumnIndex($colPiutang);
+
+        $rpDashFormat = '"Rp "#,##0;-"Rp "#,##0;"Rp " "-"';
 
         // Row 1: SALES REPORT DETAIL
         $sheet->mergeCells("A1:{$lastColLetter}1");
         $sheet->setCellValue('A1', 'SALES REPORT DETAIL');
-        $sheet->getRowDimension(1)->setRowHeight(26);
+        $sheet->getRowDimension(1)->setRowHeight(24);
         $sheet->getStyle("A1:{$lastColLetter}1")->applyFromArray([
             'font' => ['name' => 'Calibri', 'bold' => true, 'size' => 14, 'underline' => true, 'color' => ['argb' => 'FF0E4A36']],
             'alignment' => ['horizontal' => Alignment::HORIZONTAL_CENTER, 'vertical' => Alignment::VERTICAL_CENTER],
@@ -169,18 +265,34 @@ class SalesReportExcelBuilder
             'font' => ['name' => 'Calibri', 'size' => 10, 'color' => ['argb' => 'FF0F241C']],
         ]);
 
-        // Row 4: Yellow highlight Grand Total bar above GRAND TOTAL header
+        // Row 4: Top summary totals bar above GRAND TOTAL (yellow) and EDC..PIUTANG
         $sheet->getRowDimension(4)->setRowHeight(22);
         $sheet->setCellValue("{$colGrandLetter}4", $summary['grand_total']);
         $sheet->getStyle("{$colGrandLetter}4")->applyFromArray([
             'font' => ['name' => 'Calibri', 'bold' => true, 'size' => 10.5, 'color' => ['argb' => 'FF0F241C']],
             'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['argb' => 'FFFEF08A']],
             'alignment' => ['horizontal' => Alignment::HORIZONTAL_RIGHT, 'vertical' => Alignment::VERTICAL_CENTER],
-            'borders' => [
-                'allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['argb' => 'FF0F241C']],
-            ],
+            'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['argb' => 'FF0F241C']]],
         ]);
         $sheet->getStyle("{$colGrandLetter}4")->getNumberFormat()->setFormatCode('"Rp "#,##0');
+
+        $paymentTopTotals = [
+            $colEdc => $summary['total_edc'],
+            $colCash => $summary['total_cash'],
+            $colTransfer => $summary['total_transfer'],
+            $colQris => $summary['total_qris'],
+            $colPiutang => $summary['total_piutang'],
+        ];
+        foreach ($paymentTopTotals as $pIdx => $pVal) {
+            $pLetter = Coordinate::stringFromColumnIndex($pIdx);
+            $sheet->setCellValue("{$pLetter}4", $pVal);
+            $sheet->getStyle("{$pLetter}4")->applyFromArray([
+                'font' => ['name' => 'Calibri', 'bold' => true, 'size' => 10, 'color' => ['argb' => 'FF0F241C']],
+                'alignment' => ['horizontal' => Alignment::HORIZONTAL_RIGHT, 'vertical' => Alignment::VERTICAL_CENTER],
+                'borders' => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['argb' => 'FF0F241C']]],
+            ]);
+            $sheet->getStyle("{$pLetter}4")->getNumberFormat()->setFormatCode($rpDashFormat);
+        }
 
         // Row 5-6: Table Headers
         $sheet->getRowDimension(5)->setRowHeight(20);
@@ -192,23 +304,25 @@ class SalesReportExcelBuilder
             $colCustomer => 'NAMA CUSTOMER',
             $colBarang => 'NAMA BARANG',
             $colQty => 'QTY',
+            $colSatuan => 'SATUAN',
+            $colGrand => 'GRAND TOTAL',
         ];
-        if ($colHargaPokok !== null) {
-            $mergedSingleHeaders[$colHargaPokok] = 'HARGA POKOK';
-        }
-        $mergedSingleHeaders[$colGrand] = 'GRAND TOTAL';
-
         foreach ($mergedSingleHeaders as $idx => $title) {
             $letter = Coordinate::stringFromColumnIndex($idx);
             $sheet->mergeCells("{$letter}5:{$letter}6");
             $sheet->setCellValue("{$letter}5", $title);
         }
 
+        if ($colHargaPokok !== null) {
+            $costHeaderLetter = Coordinate::stringFromColumnIndex($colHargaPokok);
+            $sheet->setCellValue("{$costHeaderLetter}6", 'HARGA POKOK');
+        }
+
         // Grouped header: PENJUALAN across HARGA SATUAN..TOTAL SALES
         $sheet->mergeCells("{$colHargaSatuanLetter}5:{$colTotalSalesLetter}5");
         $sheet->setCellValue("{$colHargaSatuanLetter}5", 'PENJUALAN');
         $sheet->setCellValue("{$colHargaSatuanLetter}6", 'HARGA SATUAN');
-        $sheet->setCellValue(Coordinate::stringFromColumnIndex($colSubTotal) . '6', 'SUB TOTAL');
+        $sheet->setCellValue("{$colSubTotalLetter}6", 'SUB TOTAL');
         $sheet->setCellValue("{$colTotalSalesLetter}6", 'TOTAL SALES');
 
         // Totals above 5% and 10%
@@ -216,9 +330,17 @@ class SalesReportExcelBuilder
         $sheet->getStyle("{$col5Letter}5")->getNumberFormat()->setFormatCode('#,##0');
         $sheet->setCellValue("{$col10Letter}5", $summary['total_10']);
         $sheet->getStyle("{$col10Letter}5")->getNumberFormat()->setFormatCode('#,##0');
-
         $sheet->setCellValue("{$col5Letter}6", '5%');
         $sheet->setCellValue("{$col10Letter}6", '10%');
+
+        // Grouped header: JENIS PEMBAYARAN TRANSAKSI across EDC..PIUTANG
+        $sheet->mergeCells("{$colEdcLetter}5:{$colPiutangLetter}5");
+        $sheet->setCellValue("{$colEdcLetter}5", 'JENIS PEMBAYARAN TRANSAKSI');
+        $sheet->setCellValue(Coordinate::stringFromColumnIndex($colEdc) . '6', 'EDC');
+        $sheet->setCellValue(Coordinate::stringFromColumnIndex($colCash) . '6', 'CASH');
+        $sheet->setCellValue(Coordinate::stringFromColumnIndex($colTransfer) . '6', 'TRANSFER');
+        $sheet->setCellValue(Coordinate::stringFromColumnIndex($colQris) . '6', 'QRIS');
+        $sheet->setCellValue(Coordinate::stringFromColumnIndex($colPiutang) . '6', 'PIUTANG');
 
         $sheet->getStyle("A5:{$lastColLetter}6")->applyFromArray([
             'font' => ['name' => 'Calibri', 'bold' => true, 'size' => 10, 'color' => ['argb' => 'FF0E3A2B']],
@@ -232,33 +354,31 @@ class SalesReportExcelBuilder
 
         $sheet->freezePane('A7');
 
-        // Group active invoices by date so we can draw separator bars & green end-of-day highlights
+        // Group active invoices by date so we can draw blue separator bars & green end-of-day highlights
         $groupedByDate = $activeInvoices->groupBy(
             fn (Invoice $inv): string => ($inv->transaction_date ?? $inv->created_at)?->format('Y-m-d') ?? '0000-00-00'
         );
 
         $rowIndex = 7;
         $runningGrandTotal = 0.0;
-        $isFirstGroup = true;
 
-        foreach ($groupedByDate as $dateKey => $dayInvoices) {
-            if (! $isFirstGroup) {
-                $sheet->getRowDimension($rowIndex)->setRowHeight(8);
-                $sheet->getStyle("A{$rowIndex}:{$lastColLetter}{$rowIndex}")->applyFromArray([
-                    'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['argb' => 'FF93C5FD']],
-                    'borders' => [
-                        'top' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['argb' => 'FF0F241C']],
-                        'bottom' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['argb' => 'FF0F241C']],
-                    ],
-                ]);
-                $rowIndex++;
-            }
-            $isFirstGroup = false;
+        foreach ($groupedByDate as $dayInvoices) {
+            // Thin light-blue separator bar above each date group (matches client screenshot)
+            $sheet->getRowDimension($rowIndex)->setRowHeight(8);
+            $sheet->getStyle("A{$rowIndex}:{$lastColLetter}{$rowIndex}")->applyFromArray([
+                'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['argb' => 'FF93C5FD']],
+                'borders' => [
+                    'top' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['argb' => 'FF0F241C']],
+                    'bottom' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['argb' => 'FF0F241C']],
+                ],
+            ]);
+            $rowIndex++;
 
             $dayInvoiceCount = $dayInvoices->count();
             foreach ($dayInvoices->values() as $invPosition => $invoice) {
                 $isLastInvoiceOfDay = $invPosition === ($dayInvoiceCount - 1);
                 $classified = static::classifyInvoice($invoice);
+                $paymentBuckets = static::classifyPayments($invoice);
                 $runningGrandTotal = round($runningGrandTotal + $classified['total_sales'], 2);
 
                 $effectiveDate = ($invoice->transaction_date ?? $invoice->created_at)
@@ -287,6 +407,7 @@ class SalesReportExcelBuilder
                         ])) ?: '-';
 
                         $qtyVal = QtyFormatter::normalize((float) $item->qty);
+                        $unitVal = QtyFormatter::normalizeUnit($item->unit);
                         $unitCost = (float) ($item->cost_price ?? $item->productVariantSize?->cost_price ?? 0);
                         $unitPrice = (float) $item->price;
                         $subTotal = round((float) $item->subtotal, 2);
@@ -294,23 +415,23 @@ class SalesReportExcelBuilder
                         $sheet->setCellValueExplicit("D{$rowIndex}", $itemName, DataType::TYPE_STRING);
                         $sheet->setCellValue("E{$rowIndex}", $qtyVal);
                         $sheet->getStyle("E{$rowIndex}")->getNumberFormat()->setFormatCode('#,##0.##');
+                        $sheet->setCellValueExplicit("F{$rowIndex}", $unitVal, DataType::TYPE_STRING);
 
                         if ($colHargaPokok !== null) {
                             $costLetter = Coordinate::stringFromColumnIndex($colHargaPokok);
                             $sheet->setCellValue("{$costLetter}{$rowIndex}", $unitCost);
                             $sheet->getStyle("{$costLetter}{$rowIndex}")->getNumberFormat()->setFormatCode('#,##0');
-                            $sheet->getStyle("{$costLetter}{$rowIndex}")->getFont()->getColor()->setARGB('FF1D4ED8');
                         }
 
                         $sheet->setCellValue("{$colHargaSatuanLetter}{$rowIndex}", $unitPrice);
                         $sheet->getStyle("{$colHargaSatuanLetter}{$rowIndex}")->getNumberFormat()->setFormatCode('#,##0');
 
-                        $subLetter = Coordinate::stringFromColumnIndex($colSubTotal);
-                        $sheet->setCellValue("{$subLetter}{$rowIndex}", $subTotal);
-                        $sheet->getStyle("{$subLetter}{$rowIndex}")->getNumberFormat()->setFormatCode('#,##0');
+                        $sheet->setCellValue("{$colSubTotalLetter}{$rowIndex}", $subTotal);
+                        $sheet->getStyle("{$colSubTotalLetter}{$rowIndex}")->getNumberFormat()->setFormatCode('#,##0');
                     } else {
                         $sheet->setCellValueExplicit("D{$rowIndex}", '-', DataType::TYPE_STRING);
                         $sheet->setCellValue("E{$rowIndex}", 0);
+                        $sheet->setCellValueExplicit("F{$rowIndex}", 'Pcs', DataType::TYPE_STRING);
                     }
 
                     // Base row styling & borders
@@ -327,8 +448,8 @@ class SalesReportExcelBuilder
                         $sheet->getStyle("{$costLetter}{$rowIndex}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
                     }
                     $sheet->getStyle("A{$rowIndex}:B{$rowIndex}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-                    $sheet->getStyle("E{$rowIndex}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-                    $sheet->getStyle("{$colHargaSatuanLetter}{$rowIndex}:{$colGrandLetter}{$rowIndex}")
+                    $sheet->getStyle("E{$rowIndex}:F{$rowIndex}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                    $sheet->getStyle("{$colHargaSatuanLetter}{$rowIndex}:{$lastColLetter}{$rowIndex}")
                         ->getAlignment()
                         ->setHorizontal(Alignment::HORIZONTAL_RIGHT);
 
@@ -350,6 +471,21 @@ class SalesReportExcelBuilder
                                 ->getStartColor()
                                 ->setARGB('FFA7D7A9');
                         }
+
+                        $rowPaymentsMap = [
+                            $colEdc => $paymentBuckets['edc'],
+                            $colCash => $paymentBuckets['cash'],
+                            $colTransfer => $paymentBuckets['transfer'],
+                            $colQris => $paymentBuckets['qris'],
+                            $colPiutang => $paymentBuckets['piutang'],
+                        ];
+                        foreach ($rowPaymentsMap as $pIdx => $pVal) {
+                            if ($pVal > 0) {
+                                $pLetter = Coordinate::stringFromColumnIndex($pIdx);
+                                $sheet->setCellValue("{$pLetter}{$rowIndex}", $pVal);
+                                $sheet->getStyle("{$pLetter}{$rowIndex}")->getNumberFormat()->setFormatCode('#,##0');
+                            }
+                        }
                     }
 
                     $rowIndex++;
@@ -359,12 +495,16 @@ class SalesReportExcelBuilder
 
         // Bottom Summary Row 1: TOTAL PENJUALAN
         $sheet->getRowDimension($rowIndex)->setRowHeight(24);
-        $sheet->mergeCells("A{$rowIndex}:{$colHargaSatuanLetter}{$rowIndex}");
+        $sheet->mergeCells("A{$rowIndex}:{$colSubTotalLetter}{$rowIndex}");
         $sheet->setCellValue("A{$rowIndex}", 'TOTAL PENJUALAN');
         $sheet->setCellValue("{$colTotalSalesLetter}{$rowIndex}", $summary['grand_total']);
         $sheet->setCellValue("{$col5Letter}{$rowIndex}", $summary['total_5']);
         $sheet->setCellValue("{$col10Letter}{$rowIndex}", $summary['total_10']);
         $sheet->setCellValue("{$colGrandLetter}{$rowIndex}", $summary['grand_total']);
+        foreach ($paymentTopTotals as $pIdx => $pVal) {
+            $pLetter = Coordinate::stringFromColumnIndex($pIdx);
+            $sheet->setCellValue("{$pLetter}{$rowIndex}", $pVal);
+        }
 
         $sheet->getStyle("A{$rowIndex}:{$lastColLetter}{$rowIndex}")->applyFromArray([
             'font' => ['name' => 'Calibri', 'bold' => true, 'size' => 10.5, 'color' => ['argb' => 'FF0E4A36']],
@@ -377,9 +517,9 @@ class SalesReportExcelBuilder
                 'right' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['argb' => 'FF0F241C']],
             ],
         ]);
-        $sheet->getStyle("{$colTotalSalesLetter}{$rowIndex}:{$colGrandLetter}{$rowIndex}")
+        $sheet->getStyle("{$colTotalSalesLetter}{$rowIndex}:{$lastColLetter}{$rowIndex}")
             ->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
-        $sheet->getStyle("{$colTotalSalesLetter}{$rowIndex}:{$colGrandLetter}{$rowIndex}")
+        $sheet->getStyle("{$colTotalSalesLetter}{$rowIndex}:{$lastColLetter}{$rowIndex}")
             ->getNumberFormat()->setFormatCode('"Rp "#,##0');
 
         // Bottom Summary Row 2: ESTIMASI KOMISI (5% / 10%)
@@ -407,20 +547,26 @@ class SalesReportExcelBuilder
 
         // Set readable column widths
         $widths = [
-            $colTanggal => 13,
+            $colTanggal => 12,
             $colNoInv => 18,
-            $colCustomer => 24,
-            $colBarang => 32,
-            $colQty => 9,
-            $colHargaSatuan => 15,
-            $colSubTotal => 15,
-            $colTotalSales => 16,
-            $col5 => 16,
-            $col10 => 16,
-            $colGrand => 18,
+            $colCustomer => 23,
+            $colBarang => 30,
+            $colQty => 8,
+            $colSatuan => 9,
+            $colHargaSatuan => 14,
+            $colSubTotal => 14,
+            $colTotalSales => 15,
+            $col5 => 15,
+            $col10 => 15,
+            $colGrand => 16,
+            $colEdc => 14,
+            $colCash => 14,
+            $colTransfer => 14,
+            $colQris => 14,
+            $colPiutang => 14,
         ];
         if ($colHargaPokok !== null) {
-            $widths[$colHargaPokok] = 15;
+            $widths[$colHargaPokok] = 14;
         }
         foreach ($widths as $colIdx => $width) {
             $letter = Coordinate::stringFromColumnIndex($colIdx);

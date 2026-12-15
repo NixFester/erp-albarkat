@@ -57,6 +57,7 @@ class CreateInvoice extends CreateRecord
             $normalizedItems[] = [
                 'product_variant_size_id' => (int) $row['product_variant_size_id'],
                 'qty' => QtyFormatter::normalize(QtyFormatter::parse($row['qty'] ?? 0)),
+                'unit' => filled($row['unit'] ?? null) ? QtyFormatter::normalizeUnit((string) $row['unit']) : null,
                 'price' => InvoiceResource::parseRupiah($row['price'] ?? 0),
             ];
         }
@@ -112,9 +113,10 @@ class CreateInvoice extends CreateRecord
                 foreach ($normalizedItems as $item) {
                     $size = $sizeCache[$item['product_variant_size_id']];
                     $variant = $size->variant;
-                    $catalogPrice = (float) $size->price;
+                    $catalogPrice = ($size->price !== null && (float) $size->price > 0) ? (float) $size->price : null;
                     $costPrice = $size->cost_price !== null ? (float) $size->cost_price : null;
                     $soldPrice = (float) $item['price'];
+                    $unit = $item['unit'] ?? QtyFormatter::normalizeUnit($size->unit);
 
                     InvoiceItem::create([
                         'invoice_id' => $invoice->id,
@@ -122,13 +124,14 @@ class CreateInvoice extends CreateRecord
                         'product_variant_id' => $variant->id,
                         'product_variant_size_id' => $size->id,
                         'qty' => $item['qty'],
+                        'unit' => $unit,
                         'price' => $soldPrice,
                         'catalog_price' => $catalogPrice,
                         'cost_price' => $costPrice,
                         'subtotal' => round($item['qty'] * $soldPrice, 2),
                     ]);
 
-                    if ($soldPrice < $catalogPrice) {
+                    if ($catalogPrice !== null && $soldPrice < $catalogPrice) {
                         $discountedItems[] = [
                             'name' => trim(($variant->product?->name ?? '') . ' - ' . $variant->name . ' (' . $size->size . ')'),
                             'catalog_price' => $catalogPrice,

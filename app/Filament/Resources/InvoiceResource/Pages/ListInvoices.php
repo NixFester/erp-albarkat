@@ -120,6 +120,7 @@ class ListInvoices extends ListRecords
                             'items.product',
                             'items.productVariant',
                             'items.productVariantSize',
+                            'payments.paymentMethod',
                             'fromStore',
                             'user',
                         ])
@@ -134,7 +135,7 @@ class ListInvoices extends ListRecords
                         branchLabel: $branchLabel,
                         periodLabel: now()->translatedFormat('F Y'),
                         createdBy: Auth::user()?->name ?? '-',
-                        includeCostPrice: ProductResource::canViewCostPrice(),
+                        includeCostPrice: true,
                     );
 
                     return SalesReportExcelBuilder::download(

@@ -91,7 +91,7 @@ class ViewProduct extends ViewRecord
             $sizes[] = [
                 'id' => $size->id,
                 'size' => $size->size,
-                'price' => (float) $size->price,
+                'unit' => QtyFormatter::normalizeUnit($size->unit),
                 'by_store' => $byStore,
                 'total' => QtyFormatter::normalize(array_sum($byStore)),
             ];
@@ -132,7 +132,7 @@ class ViewProduct extends ViewRecord
                 'sizes' => $variant->sizes->map(fn ($size) => [
                     'id' => $size->id,
                     'size' => $size->size,
-                    'price' => (float) $size->price,
+                    'unit' => QtyFormatter::normalizeUnit($size->unit),
                     'cost_price' => ($canViewCostPrice && $size->cost_price !== null) ? (float) $size->cost_price : null,
                     'qty' => QtyFormatter::normalize((float) $size->inventory->sum('qty')),
                 ])->all(),

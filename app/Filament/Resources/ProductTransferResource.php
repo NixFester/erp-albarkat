@@ -4,6 +4,7 @@ namespace App\Filament\Resources;
 
 use App\Filament\Resources\ProductTransferResource\Pages;
 use App\Filament\Support\BranchScope;
+use App\Filament\Support\QtyFormatter;
 use App\Filament\Support\RupiahInput;
 use App\Models\Inventory;
 use App\Models\ProductTransfer;
@@ -90,7 +91,7 @@ class ProductTransferResource extends Resource
                             ->required()
                             ->live()
                             ->columns(1)
-                            ->afterStateUpdated(fn (Set $set) => $set('items', [['product_variant_size_id' => null, 'qty' => 1]])),
+                            ->afterStateUpdated(fn (Set $set) => $set('items', [['product_variant_size_id' => null, 'qty' => 1, 'unit' => 'Pcs']])),
                         DatePicker::make('transaction_date')
                             ->label('Tanggal Transaksi')
                             ->default(now()->toDateString())
@@ -112,7 +113,7 @@ class ProductTransferResource extends Resource
                             ->visible(fn (Get $get): bool => in_array($get('mode'), ['out_store', 'out_customer'], true))
                             ->required(fn (Get $get): bool => in_array($get('mode'), ['out_store', 'out_customer'], true))
                             ->live()
-                            ->afterStateUpdated(fn (Set $set) => $set('items', [['product_variant_size_id' => null, 'qty' => 1]])),
+                            ->afterStateUpdated(fn (Set $set) => $set('items', [['product_variant_size_id' => null, 'qty' => 1, 'unit' => 'Pcs']])),
 
                         Select::make('to_store_id')
                             ->label(fn (Get $get): string => $get('mode') === 'in_supplier' ? 'Masuk ke Cabang / Gudang' : 'Ke Cabang Tujuan')
@@ -171,13 +172,29 @@ class ProductTransferResource extends Resource
                                         $storeId = (int) ($get('../../from_store_id') ?: BranchScope::defaultStoreId());
 
                                         return InvoiceResource::availableStockOptions($storeId);
+                                    })
+                                    ->live()
+                                    ->afterStateUpdated(function (?string $state, Set $set): void {
+                                        if (! $state) {
+                                            $set('unit', 'Pcs');
+
+                                            return;
+                                        }
+
+                                        $size = ProductVariantSize::find($state);
+                                        $set('unit', QtyFormatter::normalizeUnit($size?->unit));
                                     }),
                                 TextInput::make('qty')
                                     ->label('Jumlah (Qty)')
                                     ->numeric()
-                                    ->integer()
-                                    ->minValue(1)
+                                    ->step('0.01')
+                                    ->minValue(0.01)
                                     ->default(1)
+                                    ->required(),
+                                Select::make('unit')
+                                    ->label('Satuan')
+                                    ->options(QtyFormatter::UNIT_OPTIONS)
+                                    ->default('Pcs')
                                     ->required(),
                             ]),
                     ]),
@@ -334,7 +351,7 @@ class ProductTransferResource extends Resource
                 TextColumn::make('total_qty')
                     ->label('Total Qty')
                     ->icon('heroicon-o-cube')
-                    ->state(fn (ProductTransfer $record): string => number_format((int) $record->items->sum('qty'), 0, ',', '.') . ' pcs')
+                    ->state(fn (ProductTransfer $record): string => QtyFormatter::summarizeUnits($record->items))
                     ->description(fn (ProductTransfer $record): string => 'Oleh: ' . ($record->user?->name ?? '-')),
             ]);
     }
@@ -391,11 +408,11 @@ class ProductTransferResource extends Resource
             }
 
             $options[$size->id] = sprintf(
-                '%s — %s (%s) | %s',
+                '%s — %s (%s) [%s]',
                 $product->name,
                 $variant->name,
                 $size->size,
-                RupiahInput::format($size->price),
+                QtyFormatter::normalizeUnit($size->unit),
             );
         }
 

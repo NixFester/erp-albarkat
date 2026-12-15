@@ -12,6 +12,7 @@ class ProductVariantSize extends Model
     protected $fillable = [
         'product_variant_id',
         'size',
+        'unit',
         'price',
         'cost_price',
     ];
