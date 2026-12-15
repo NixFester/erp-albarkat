@@ -23,7 +23,7 @@ class ViewSupplierPurchase extends ViewRecord
 {
     protected static string $resource = SupplierPurchaseResource::class;
 
-    protected static ?string $title = 'Detail Pembelian Barang';
+    protected static ?string $title = 'Detail Beli dari Supplier';
 
     protected function getHeaderActions(): array
     {

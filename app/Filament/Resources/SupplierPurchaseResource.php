@@ -36,17 +36,17 @@ class SupplierPurchaseResource extends Resource
 
     protected static ?string $slug = 'pembelian-barang';
 
-    protected static string | UnitEnum | null $navigationGroup = 'Pembelian';
+    protected static string | UnitEnum | null $navigationGroup = 'Gudang';
 
-    protected static ?string $navigationLabel = 'Pembelian Barang';
+    protected static ?string $navigationLabel = 'Beli dari Supplier';
 
-    protected static ?string $modelLabel = 'Pembelian Barang';
+    protected static ?string $modelLabel = 'Beli dari Supplier';
 
-    protected static ?string $pluralModelLabel = 'Pembelian Barang';
+    protected static ?string $pluralModelLabel = 'Beli dari Supplier';
 
     protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-shopping-cart';
 
-    protected static ?int $navigationSort = 1;
+    protected static ?int $navigationSort = 3;
 
     public static function canAccess(): bool
     {

@@ -29,7 +29,7 @@ class CreateSupplierPurchase extends CreateRecord
 {
     protected static string $resource = SupplierPurchaseResource::class;
 
-    protected static ?string $title = 'Catat Pembelian Barang dari Supplier';
+    protected static ?string $title = 'Catat Beli dari Supplier';
 
     protected function getRedirectUrl(): string
     {

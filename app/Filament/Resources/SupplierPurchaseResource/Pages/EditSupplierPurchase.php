@@ -16,7 +16,7 @@ class EditSupplierPurchase extends EditRecord
 {
     protected static string $resource = SupplierPurchaseResource::class;
 
-    protected static ?string $title = 'Edit Pembelian & Pembayaran Supplier';
+    protected static ?string $title = 'Edit Beli dari Supplier';
 
     protected function getRedirectUrl(): string
     {

@@ -15,7 +15,7 @@ class ListSupplierPurchases extends ListRecords
         return [
             CreateAction::make()
                 ->icon('heroicon-o-plus-circle')
-                ->label('Catat Pembelian Barang'),
+                ->label('Catat Beli dari Supplier'),
         ];
     }
 }
