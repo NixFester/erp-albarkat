@@ -3,13 +3,17 @@
 namespace App\Filament\Pages;
 
 use App\Filament\Resources\InvoiceResource;
+use App\Filament\Resources\ProductResource;
 use App\Filament\Support\BranchScope;
+use App\Filament\Support\QtyFormatter;
+use App\Filament\Support\SalesReportExcelBuilder;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\InvoicePayment;
 use App\Models\Store;
 use BackedEnum;
 use Carbon\Carbon;
+use Filament\Actions\Action;
 use Filament\Pages\Page;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
@@ -51,6 +55,54 @@ class StatistikPenjualan extends Page
         $this->startDate = now()->startOfMonth()->toDateString();
         $this->endDate = now()->toDateString();
         $this->storeId = BranchScope::effectiveStoreId();
+    }
+
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('export_sales_report')
+                ->label('Export Sales Report (Excel)')
+                ->icon('heroicon-o-arrow-down-tray')
+                ->color('success')
+                ->action(function () {
+                    $effectiveStoreId = BranchScope::canViewAllStores()
+                        ? ($this->storeId ?: null)
+                        : BranchScope::effectiveStoreId();
+
+                    $start = Carbon::parse($this->startDate ?: now()->startOfMonth()->toDateString())->startOfDay();
+                    $end = Carbon::parse($this->endDate ?: now()->toDateString())->endOfDay();
+
+                    $invoices = $this->baseInvoiceQuery($effectiveStoreId, $start, $end)
+                        ->select('invoices.*')
+                        ->with([
+                            'items.product',
+                            'items.productVariant',
+                            'items.productVariantSize',
+                            'fromStore',
+                            'user',
+                        ])
+                        ->get();
+
+                    $branchLabel = $effectiveStoreId
+                        ? (Store::find($effectiveStoreId)?->name ?? 'Cabang Terpilih')
+                        : 'Semua Cabang';
+
+                    $periodLabel = $start->translatedFormat('d M Y') . ' – ' . $end->translatedFormat('d M Y');
+
+                    $spreadsheet = SalesReportExcelBuilder::build(
+                        invoices: $invoices,
+                        branchLabel: $branchLabel,
+                        periodLabel: $periodLabel,
+                        createdBy: Auth::user()?->name ?? '-',
+                        includeCostPrice: ProductResource::canViewCostPrice(),
+                    );
+
+                    return SalesReportExcelBuilder::download(
+                        $spreadsheet,
+                        'sales-report-detail-' . now()->format('Y-m-d') . '.xlsx',
+                    );
+                }),
+        ];
     }
 
     public function updatedStartDate(): void
@@ -140,12 +192,20 @@ class StatistikPenjualan extends Page
         $totalInvoices = $invoices->count();
         $averageOrderValue = $totalInvoices > 0 ? ($totalRevenue / $totalInvoices) : 0.0;
 
-        // Query 2: Items qty (no fan-out with payments)
+        // Query 2: Items (for qty + cost_price commission classification without fan-out)
         $items = empty($invoiceIds)
             ? collect()
-            : InvoiceItem::whereIn('invoice_id', $invoiceIds)->get(['invoice_id', 'qty']);
-        $qtyByInvoice = $items->groupBy('invoice_id')->map(fn ($rows) => (int) $rows->sum('qty'));
-        $totalItemsSold = (int) $items->sum('qty');
+            : InvoiceItem::with('productVariantSize:id,cost_price')
+                ->whereIn('invoice_id', $invoiceIds)
+                ->get(['id', 'invoice_id', 'product_variant_size_id', 'qty', 'cost_price']);
+        $qtyByInvoice = $items->groupBy('invoice_id')->map(fn ($rows) => QtyFormatter::normalize((float) $rows->sum('qty')));
+        $totalItemsSold = QtyFormatter::normalize((float) $items->sum('qty'));
+
+        $itemsByInvoice = $items->groupBy('invoice_id');
+        foreach ($invoices as $inv) {
+            $inv->setRelation('items', $itemsByInvoice->get($inv->id, collect()));
+        }
+        $commissionSummary = SalesReportExcelBuilder::summarize($invoices);
 
         // Daily aggregation in PHP (100% SQLite + MySQL compatible)
         $daily = [];
@@ -165,7 +225,7 @@ class StatistikPenjualan extends Page
             }
 
             $daily[$dateKey]['revenue'] += (float) $inv->total_amount;
-            $daily[$dateKey]['qty'] += (int) ($qtyByInvoice[$inv->id] ?? 0);
+            $daily[$dateKey]['qty'] = QtyFormatter::normalize((float) $daily[$dateKey]['qty'] + (float) ($qtyByInvoice[$inv->id] ?? 0));
             $daily[$dateKey]['invoices'] += 1;
         }
         ksort($daily);
@@ -216,6 +276,7 @@ class StatistikPenjualan extends Page
             'max_chart_val' => $maxChartVal,
             'status_breakdown' => $statusBreakdown,
             'method_breakdown' => $methodBreakdown,
+            'commission_summary' => $commissionSummary,
             'stores' => Store::orderByDesc('is_main')->orderBy('name')->get(['id', 'name']),
         ];
     }
@@ -256,7 +317,7 @@ class StatistikPenjualan extends Page
             return [
                 'mode' => 'items',
                 'title' => 'Detail Karpet Terjual',
-                'subtitle' => number_format((int) $items->sum('qty'), 0, ',', '.') . ' pcs terjual dari ' . count($invoiceIds) . ' invoice',
+                'subtitle' => QtyFormatter::format($items->sum('qty')) . ' pcs terjual dari ' . count($invoiceIds) . ' invoice',
                 'rows' => $items->map(function (InvoiceItem $item): array {
                     $inv = $item->invoice;
 
@@ -267,12 +328,12 @@ class StatistikPenjualan extends Page
                         'date' => ($inv?->transaction_date ?? $inv?->created_at)?->format('d/m/Y') ?? '-',
                         'product' => $item->product?->name ?? '-',
                         'variant_size' => trim(($item->productVariant?->name ?? '-') . ' (' . ($item->productVariantSize?->size ?? '-') . ')'),
-                        'qty' => (int) $item->qty,
+                        'qty' => QtyFormatter::normalize((float) $item->qty),
                         'price' => (float) $item->price,
                         'subtotal' => (float) $item->subtotal,
                     ];
                 })->all(),
-                'total_qty' => (int) $items->sum('qty'),
+                'total_qty' => QtyFormatter::normalize((float) $items->sum('qty')),
                 'total_amount' => (float) $items->sum('subtotal'),
             ];
         }

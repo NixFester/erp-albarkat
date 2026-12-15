@@ -558,6 +558,11 @@ class DemoFeatureSeeder extends Seeder
                 'updated_at' => now()->subDays(45),
             ]);
         }
+
+        // 9. Sales Report 5%/10%, Cost Price, and Decimal Qty Demo
+        $this->call([
+            SalesReportDemoSeeder::class,
+        ]);
     }
 
     /**
@@ -619,6 +624,7 @@ class DemoFeatureSeeder extends Seeder
                 'qty' => $item['qty'],
                 'price' => $item['price'],
                 'catalog_price' => (float) $size->price,
+                'cost_price' => $size->cost_price !== null ? (float) $size->cost_price : null,
                 'subtotal' => $item['qty'] * $item['price'],
             ]);
         }

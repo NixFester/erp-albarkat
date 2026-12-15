@@ -1,10 +1,12 @@
 @php
     use App\Filament\Support\BranchScope;
+    use App\Filament\Support\QtyFormatter;
     use App\Filament\Support\RupiahInput;
 
     $stats = $this->getStatsData();
     $detail = $this->getSelectedDetailData();
     $canFilterStore = BranchScope::canViewAllStores();
+    $commission = $stats['commission_summary'];
 @endphp
 
 <x-filament-panels::page>
@@ -113,7 +115,7 @@
                     </span>
                 </div>
                 <div class="mt-2.5 text-2xl font-bold text-[#0F241C] tabular-nums">
-                    {{ number_format($stats['total_items_sold'], 0, ',', '.') }} pcs
+                    {{ QtyFormatter::format($stats['total_items_sold']) }} pcs
                 </div>
                 <div class="mt-2 flex items-center gap-1 text-xs font-medium text-[#14634A]">
                     <x-filament::icon icon="heroicon-m-cursor-arrow-rays" class="h-3.5 w-3.5" />
@@ -162,6 +164,52 @@
                     <span>{{ $selectedDetailType === 'average' ? 'Detail ditampilkan di bawah' : 'Klik untuk lihat detail' }}</span>
                 </div>
             </button>
+        </div>
+
+        {{-- Ringkasan Komisi Penjualan (5% vs 10%) --}}
+        <div class="rounded-2xl border border-[#D4DDD7] bg-gradient-to-b from-white to-[#FCFBF8] p-5 shadow-xs">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <h3 class="albarkat-display flex items-center gap-2 text-lg font-bold text-[#0F241C]">
+                    <x-filament::icon icon="heroicon-o-calculator" class="h-5 w-5 text-[#14634A]" />
+                    <span>Ringkasan Komisi Penjualan (5% vs 10%)</span>
+                </h3>
+                <span class="text-xs text-[#3B4D45]">Jual &lt; 2× modal masuk 5% · Jual ≥ 2× modal masuk 10%</span>
+            </div>
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div class="rounded-xl border border-[#D4DDD7] bg-[#F4F8F5] p-4">
+                    <div class="text-xs font-bold uppercase tracking-wide text-[#3B4D45]">
+                        Kategori 5% ({{ $commission['count_5'] }} invoice)
+                    </div>
+                    <div class="mt-1.5 text-lg font-bold text-[#0F241C] tabular-nums">
+                        {{ RupiahInput::format($commission['total_5']) }}
+                    </div>
+                    <div class="mt-1 text-xs font-semibold text-[#14634A] tabular-nums">
+                        Komisi 5%: {{ RupiahInput::format($commission['commission_5']) }}
+                    </div>
+                </div>
+                <div class="rounded-xl border border-[#C68B2C]/35 bg-[#FBF6EC] p-4">
+                    <div class="text-xs font-bold uppercase tracking-wide text-[#925E0A]">
+                        Kategori 10% ({{ $commission['count_10'] }} invoice)
+                    </div>
+                    <div class="mt-1.5 text-lg font-bold text-[#0F241C] tabular-nums">
+                        {{ RupiahInput::format($commission['total_10']) }}
+                    </div>
+                    <div class="mt-1 text-xs font-semibold text-[#925E0A] tabular-nums">
+                        Komisi 10%: {{ RupiahInput::format($commission['commission_10']) }}
+                    </div>
+                </div>
+                <div class="rounded-xl border border-[#0E4A36]/25 bg-gradient-to-br from-[#0E4A36] to-[#146B4E] p-4 text-white">
+                    <div class="text-xs font-bold uppercase tracking-wide text-[#F4D58D]">
+                        Total Estimasi Komisi
+                    </div>
+                    <div class="mt-1.5 text-lg font-bold text-white tabular-nums">
+                        {{ RupiahInput::format($commission['total_commission']) }}
+                    </div>
+                    <div class="mt-1 text-xs text-[#DFF2E8] tabular-nums">
+                        Dari Grand Total: {{ RupiahInput::format($commission['grand_total']) }}
+                    </div>
+                </div>
+            </div>
         </div>
 
         {{-- Interactive Drill-Down Detail Panel --}}
@@ -213,7 +261,7 @@
                                             @endif
                                             <span class="block text-xs text-[#3B4D45] tabular-nums">{{ $row['date'] }}</span>
                                         </td>
-                                        <td class="px-4 py-3 text-right font-semibold tabular-nums text-[#0F241C]">{{ $row['qty'] }} pcs</td>
+                                        <td class="px-4 py-3 text-right font-semibold tabular-nums text-[#0F241C]">{{ QtyFormatter::format($row['qty']) }} pcs</td>
                                         <td class="px-4 py-3 text-right font-bold tabular-nums text-[#0E4A36]">{{ RupiahInput::format($row['subtotal']) }}</td>
                                     </tr>
                                 @empty
@@ -343,7 +391,7 @@
                                 <div class="h-full bg-gradient-to-r from-[#0E4A36] via-[#167355] to-[#D4A853] rounded-md" style="width: {{ $pct }}%"></div>
                             </div>
                             <div class="w-40 shrink-0 text-right font-bold text-[#0F241C] tabular-nums">
-                                {{ $metric === 'qty' ? number_format($day['qty'], 0, ',', '.') . ' pcs' : RupiahInput::format($day['revenue']) }}
+                                {{ $metric === 'qty' ? QtyFormatter::format($day['qty']) . ' pcs' : RupiahInput::format($day['revenue']) }}
                             </div>
                         </button>
                     @endforeach

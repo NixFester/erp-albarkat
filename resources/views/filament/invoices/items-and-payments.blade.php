@@ -1,9 +1,12 @@
 @php
+    use App\Filament\Resources\ProductResource;
+    use App\Filament\Support\QtyFormatter;
     use App\Filament\Support\RupiahInput;
     use Illuminate\Support\Facades\Auth;
 
     $record = $getRecord();
     $isSuperAdmin = Auth::user()?->role === 'super_admin';
+    $canViewCostPrice = ProductResource::canViewCostPrice();
 @endphp
 
 <div class="space-y-6">
@@ -35,13 +38,21 @@
                                 </span>
                             </td>
                             <td class="px-4 py-3 text-right tabular-nums text-[#0F241C]">
-                                {{ (int) $item->qty }}
+                                {{ QtyFormatter::format($item->qty) }}
                             </td>
                             <td class="px-4 py-3 text-right tabular-nums {{ $isSuperAdmin && $isDiscounted ? 'font-semibold text-[#925E0A]' : 'text-[#0F241C]' }}">
                                 <span class="block">{{ RupiahInput::format($item->price) }}</span>
                                 @if ($isSuperAdmin && $item->catalog_price !== null)
                                     <span class="block text-xs text-[#3B4D45]">
                                         Katalog: {{ RupiahInput::format($item->catalog_price) }}
+                                    </span>
+                                @endif
+                                @php
+                                    $unitCost = $item->cost_price ?? $item->productVariantSize?->cost_price;
+                                @endphp
+                                @if ($canViewCostPrice && $unitCost !== null)
+                                    <span class="block text-xs text-sky-800">
+                                        Modal: {{ RupiahInput::format($unitCost) }}
                                     </span>
                                 @endif
                                 @if ($isSuperAdmin && $isDiscounted)

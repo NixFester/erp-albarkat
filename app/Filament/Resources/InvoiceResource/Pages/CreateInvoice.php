@@ -4,6 +4,7 @@ namespace App\Filament\Resources\InvoiceResource\Pages;
 
 use App\Filament\Resources\InvoiceResource;
 use App\Filament\Support\BranchScope;
+use App\Filament\Support\QtyFormatter;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\InvoicePayment;
@@ -55,7 +56,7 @@ class CreateInvoice extends CreateRecord
         foreach ($rawItems as $row) {
             $normalizedItems[] = [
                 'product_variant_size_id' => (int) $row['product_variant_size_id'],
-                'qty' => (int) $row['qty'],
+                'qty' => QtyFormatter::normalize(QtyFormatter::parse($row['qty'] ?? 0)),
                 'price' => InvoiceResource::parseRupiah($row['price'] ?? 0),
             ];
         }
@@ -76,8 +77,9 @@ class CreateInvoice extends CreateRecord
                 foreach ($normalizedItems as $item) {
                     $sizeId = $item['product_variant_size_id'];
                     $sizeCache[$sizeId] ??= ProductVariantSize::with('variant.product')->findOrFail($sizeId);
-                    $totalAmount += $item['qty'] * $item['price'];
+                    $totalAmount += round($item['qty'] * $item['price'], 2);
                 }
+                $totalAmount = round($totalAmount, 2);
 
                 $initialPayment = InvoiceResource::parseRupiah($data['initial_payment'] ?? 0);
                 if ($initialPayment > 0 && empty($data['payment_method_id'])) {
@@ -111,6 +113,7 @@ class CreateInvoice extends CreateRecord
                     $size = $sizeCache[$item['product_variant_size_id']];
                     $variant = $size->variant;
                     $catalogPrice = (float) $size->price;
+                    $costPrice = $size->cost_price !== null ? (float) $size->cost_price : null;
                     $soldPrice = (float) $item['price'];
 
                     InvoiceItem::create([
@@ -121,7 +124,8 @@ class CreateInvoice extends CreateRecord
                         'qty' => $item['qty'],
                         'price' => $soldPrice,
                         'catalog_price' => $catalogPrice,
-                        'subtotal' => $item['qty'] * $soldPrice,
+                        'cost_price' => $costPrice,
+                        'subtotal' => round($item['qty'] * $soldPrice, 2),
                     ]);
 
                     if ($soldPrice < $catalogPrice) {

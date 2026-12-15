@@ -5,6 +5,7 @@ namespace App\Filament\Resources\ProductResource\Pages;
 use App\Filament\Resources\ProductResource;
 use App\Filament\Support\BranchScope;
 use App\Filament\Support\ExcelReportBuilder;
+use App\Filament\Support\QtyFormatter;
 use App\Filament\Support\WordStockReportBuilder;
 use App\Models\Inventory;
 use App\Models\Product;
@@ -49,7 +50,7 @@ class ListProducts extends ListRecords
                         rows: $export['rows'],
                         options: [
                             'currencyColumns' => [4],
-                            'integerColumns' => [6],
+                            'decimalColumns' => [6],
                             'totalsRow' => ['TOTAL STOK', '', '', '', '', '', $export['total_stock']],
                         ],
                     );
@@ -214,7 +215,15 @@ class ListProducts extends ListRecords
 
                         $digitsHarga = preg_replace('/[^0-9]/', '', (string) $rawHarga);
                         $harga = $digitsHarga === '' ? 0.0 : (float) $digitsHarga;
-                        $qty = max(0, (int) $rawQty);
+                        $costCol = $colMap['harga modal'] ?? $colMap['harga pokok'] ?? $colMap['modal'] ?? null;
+                        $costPrice = null;
+                        if ($costCol !== null && isset($row[$costCol]) && trim((string) $row[$costCol]) !== '') {
+                            $digitsModal = preg_replace('/[^0-9]/', '', (string) $row[$costCol]);
+                            if ($digitsModal !== '') {
+                                $costPrice = (float) $digitsModal;
+                            }
+                        }
+                        $qty = QtyFormatter::normalize(max(0.0, QtyFormatter::parse($rawQty)));
 
                         $storeId = $defaultStoreId;
                         if ($toko !== '') {
@@ -226,7 +235,7 @@ class ListProducts extends ListRecords
                             $storeId = $matchedStore->id;
                         }
 
-                        $parsed[] = compact('merk', 'varian', 'ketebalan', 'ukuran', 'harga', 'qty', 'storeId');
+                        $parsed[] = compact('merk', 'varian', 'ketebalan', 'ukuran', 'harga', 'costPrice', 'qty', 'storeId');
                     }
 
                     if (! empty($errors)) {
@@ -250,8 +259,9 @@ class ListProducts extends ListRecords
                         return;
                     }
 
+                    $canPersistCostPrice = ProductResource::canViewCostPrice();
                     $createdCount = 0;
-                    DB::transaction(function () use ($parsed, &$createdCount): void {
+                    DB::transaction(function () use ($parsed, $canPersistCostPrice, &$createdCount): void {
                         foreach ($parsed as $item) {
                             $product = Product::firstOrCreate(
                                 ['name' => $item['merk']],
@@ -260,9 +270,13 @@ class ListProducts extends ListRecords
                                 ['product_id' => $product->id, 'name' => $item['varian']],
                                 ['ketebalan' => $item['ketebalan'] ?: null]
                             );
+                            $sizeAttributes = ['price' => $item['harga']];
+                            if ($canPersistCostPrice && $item['costPrice'] !== null) {
+                                $sizeAttributes['cost_price'] = $item['costPrice'];
+                            }
                             $size = ProductVariantSize::firstOrCreate(
                                 ['product_variant_id' => $variant->id, 'size' => $item['ukuran']],
-                                ['price' => $item['harga']]
+                                $sizeAttributes
                             );
 
                             if ($item['storeId'] && $item['qty'] > 0) {
@@ -270,7 +284,7 @@ class ListProducts extends ListRecords
                                     ['store_id' => $item['storeId'], 'product_variant_size_id' => $size->id],
                                     ['qty' => 0]
                                 );
-                                $inv->qty += $item['qty'];
+                                $inv->qty = QtyFormatter::normalize((float) $inv->qty + (float) $item['qty']);
                                 $inv->save();
                             }
 
@@ -349,12 +363,12 @@ class ListProducts extends ListRecords
                     }
 
                     foreach ($inventories as $inv) {
-                        $qty = (int) $inv->qty;
+                        $qty = QtyFormatter::normalize((float) $inv->qty);
                         if (! $canViewAll && $qty <= 0) {
                             continue;
                         }
 
-                        $totalStock += $qty;
+                        $totalStock = QtyFormatter::normalize($totalStock + $qty);
                         $rows[] = [
                             $product->name,
                             $variant->name,

@@ -211,7 +211,7 @@
                     <td style="font-weight: bold;">{{ $desc ?: '—' }}</td>
                     <td class="text-muted">{{ $item->notes ?: '-' }}</td>
                     <td class="text-right">{{ $fmtRp($item->price) }}</td>
-                    <td class="text-center">{{ (int) $item->qty }}</td>
+                    <td class="text-center">{{ \App\Filament\Support\QtyFormatter::format($item->qty) }}</td>
                     <td class="text-right" style="font-weight: bold;">{{ $fmtRp($item->subtotal) }}</td>
                 </tr>
             @endforeach

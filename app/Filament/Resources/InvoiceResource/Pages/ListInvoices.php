@@ -3,8 +3,10 @@
 namespace App\Filament\Resources\InvoiceResource\Pages;
 
 use App\Filament\Resources\InvoiceResource;
+use App\Filament\Resources\ProductResource;
 use App\Filament\Support\BranchScope;
 use App\Filament\Support\ExcelReportBuilder;
+use App\Filament\Support\SalesReportExcelBuilder;
 use App\Models\Store;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
@@ -105,6 +107,39 @@ class ListInvoices extends ListRecords
                     return ExcelReportBuilder::download(
                         $spreadsheet,
                         'daftar-invoice-' . now()->format('Y-m-d') . '.xlsx',
+                    );
+                }),
+            Action::make('export_sales_report')
+                ->label('Export Sales Report (5% / 10%)')
+                ->icon('heroicon-o-document-chart-bar')
+                ->color('success')
+                ->action(function () {
+                    $records = $this->getFilteredTableQuery()
+                        ->where('is_cancelled', false)
+                        ->with([
+                            'items.product',
+                            'items.productVariant',
+                            'items.productVariantSize',
+                            'fromStore',
+                            'user',
+                        ])
+                        ->get();
+
+                    $branchLabel = BranchScope::canViewAllStores()
+                        ? 'Semua Cabang'
+                        : (Store::find(BranchScope::effectiveStoreId())?->name ?? 'Cabang Terpilih');
+
+                    $spreadsheet = SalesReportExcelBuilder::build(
+                        invoices: $records,
+                        branchLabel: $branchLabel,
+                        periodLabel: now()->translatedFormat('F Y'),
+                        createdBy: Auth::user()?->name ?? '-',
+                        includeCostPrice: ProductResource::canViewCostPrice(),
+                    );
+
+                    return SalesReportExcelBuilder::download(
+                        $spreadsheet,
+                        'sales-report-detail-' . now()->format('Y-m-d') . '.xlsx',
                     );
                 }),
         ];

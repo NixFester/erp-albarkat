@@ -22,6 +22,7 @@ class ExcelReportBuilder
      * @param  array{
      *     currencyColumns?: array<int, int>,
      *     integerColumns?: array<int, int>,
+     *     decimalColumns?: array<int, int>,
      *     statusColumn?: int|null,
      *     totalsRow?: array<int, mixed>|null,
      * }  $options
@@ -45,6 +46,7 @@ class ExcelReportBuilder
 
         $currencyCols = array_flip($options['currencyColumns'] ?? []);
         $integerCols = array_flip($options['integerColumns'] ?? []);
+        $decimalCols = array_flip($options['decimalColumns'] ?? []);
         $statusCol = $options['statusColumn'] ?? null;
         $totalsRow = $options['totalsRow'] ?? null;
 
@@ -108,7 +110,7 @@ class ExcelReportBuilder
             $colLetter = Coordinate::stringFromColumnIndex($colIdx + 1);
             $sheet->setCellValue("{$colLetter}{$headerRowIndex}", $heading);
 
-            $isNumeric = isset($currencyCols[$colIdx]) || isset($integerCols[$colIdx]);
+            $isNumeric = isset($currencyCols[$colIdx]) || isset($integerCols[$colIdx]) || isset($decimalCols[$colIdx]);
             $hAlign = $isNumeric
                 ? Alignment::HORIZONTAL_RIGHT
                 : ($statusCol === $colIdx ? Alignment::HORIZONTAL_CENTER : Alignment::HORIZONTAL_LEFT);
@@ -167,10 +169,16 @@ class ExcelReportBuilder
                 $cellCoord = "{$colLetter}{$rowIndex}";
                 $value = $row[$colIdx] ?? '';
 
-                if (isset($currencyCols[$colIdx]) || isset($integerCols[$colIdx])) {
+                if (isset($currencyCols[$colIdx]) || isset($integerCols[$colIdx]) || isset($decimalCols[$colIdx])) {
                     $numVal = is_numeric($value) ? (float) $value : 0.0;
-                    $sheet->setCellValue($cellCoord, isset($integerCols[$colIdx]) ? (int) round($numVal) : $numVal);
-                    $formatLen = mb_strlen(number_format($numVal, 0, ',', '.')) + (isset($currencyCols[$colIdx]) ? 6 : 3);
+                    if (isset($integerCols[$colIdx])) {
+                        $sheet->setCellValue($cellCoord, (int) round($numVal));
+                    } elseif (isset($decimalCols[$colIdx])) {
+                        $sheet->setCellValue($cellCoord, QtyFormatter::normalize($numVal));
+                    } else {
+                        $sheet->setCellValue($cellCoord, $numVal);
+                    }
+                    $formatLen = mb_strlen(number_format($numVal, 2, ',', '.')) + (isset($currencyCols[$colIdx]) ? 6 : 3);
                     $colWidths[$colIdx] = max($colWidths[$colIdx], $formatLen);
                 } else {
                     $strVal = (string) $value;
@@ -185,7 +193,7 @@ class ExcelReportBuilder
 
                 if (isset($currencyCols[$colIdx])) {
                     $hAlign = Alignment::HORIZONTAL_RIGHT;
-                } elseif (isset($integerCols[$colIdx])) {
+                } elseif (isset($integerCols[$colIdx]) || isset($decimalCols[$colIdx])) {
                     $hAlign = Alignment::HORIZONTAL_RIGHT;
                 } elseif ($statusCol === $colIdx) {
                     $hAlign = Alignment::HORIZONTAL_CENTER;
@@ -232,6 +240,8 @@ class ExcelReportBuilder
                     $sheet->getStyle($cellCoord)->getNumberFormat()->setFormatCode('"Rp "#,##0');
                 } elseif (isset($integerCols[$colIdx])) {
                     $sheet->getStyle($cellCoord)->getNumberFormat()->setFormatCode('#,##0');
+                } elseif (isset($decimalCols[$colIdx])) {
+                    $sheet->getStyle($cellCoord)->getNumberFormat()->setFormatCode('#,##0.##');
                 }
             }
 
@@ -249,11 +259,17 @@ class ExcelReportBuilder
                 $cellCoord = "{$colLetter}{$rowIndex}";
                 $val = $totalsRow[$colIdx] ?? '';
 
-                $hasNumericVal = $val !== '' && (isset($currencyCols[$colIdx]) || isset($integerCols[$colIdx]));
+                $hasNumericVal = $val !== '' && (isset($currencyCols[$colIdx]) || isset($integerCols[$colIdx]) || isset($decimalCols[$colIdx]));
                 if ($hasNumericVal) {
                     $numVal = is_numeric($val) ? (float) $val : 0.0;
-                    $sheet->setCellValue($cellCoord, isset($integerCols[$colIdx]) ? (int) round($numVal) : $numVal);
-                    $formatLen = mb_strlen(number_format($numVal, 0, ',', '.')) + (isset($currencyCols[$colIdx]) ? 6 : 3);
+                    if (isset($integerCols[$colIdx])) {
+                        $sheet->setCellValue($cellCoord, (int) round($numVal));
+                    } elseif (isset($decimalCols[$colIdx])) {
+                        $sheet->setCellValue($cellCoord, QtyFormatter::normalize($numVal));
+                    } else {
+                        $sheet->setCellValue($cellCoord, $numVal);
+                    }
+                    $formatLen = mb_strlen(number_format($numVal, 2, ',', '.')) + (isset($currencyCols[$colIdx]) ? 6 : 3);
                     $colWidths[$colIdx] = max($colWidths[$colIdx], $formatLen);
                 } else {
                     $strVal = (string) $val;
@@ -302,6 +318,8 @@ class ExcelReportBuilder
                     $sheet->getStyle($cellCoord)->getNumberFormat()->setFormatCode('"Rp "#,##0');
                 } elseif ($hasNumericVal && isset($integerCols[$colIdx])) {
                     $sheet->getStyle($cellCoord)->getNumberFormat()->setFormatCode('#,##0');
+                } elseif ($hasNumericVal && isset($decimalCols[$colIdx])) {
+                    $sheet->getStyle($cellCoord)->getNumberFormat()->setFormatCode('#,##0.##');
                 }
             }
         }

@@ -24,7 +24,7 @@
                             <td class="px-4 py-3 font-medium text-[#0F241C]">{{ $item->product?->name ?? '-' }}</td>
                             <td class="px-4 py-3 text-[#3B4D45]">{{ $item->productVariant?->name ?? '-' }}</td>
                             <td class="px-4 py-3 text-[#3B4D45]">{{ $item->productVariantSize?->size ?? '-' }}</td>
-                            <td class="px-4 py-3 text-right font-semibold tabular-nums text-[#0F241C]">{{ (int) $item->qty }} pcs</td>
+                            <td class="px-4 py-3 text-right font-semibold tabular-nums text-[#0F241C]">{{ \App\Filament\Support\QtyFormatter::format($item->qty) }} pcs</td>
                         </tr>
                     @endforeach
                 </tbody>

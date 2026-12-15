@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Filament\Support\QtyFormatter;
 use App\Models\Inventory;
 use App\Models\Invoice;
 use App\Models\PendingPayment;
@@ -149,7 +150,7 @@ class GudangController extends Controller
                 return [
                     'id' => $product->id,
                     'name' => $product->name,
-                    'qty' => $qty > 0 ? $qty : 0, // Show 0 if no inventory
+                    'qty' => QtyFormatter::normalize($qty > 0 ? $qty : 0), // Show 0 if no inventory
                 ];
             })
             ->when(! $canViewAll, fn ($collection) => $collection->filter(fn (array $item): bool => $item['qty'] > 0)->values());
@@ -514,7 +515,7 @@ class GudangController extends Controller
                 'ketebalan' => 'nullable|string|max:255',
                 'ukuran' => 'required|string|max:255',
                 'harga' => 'required|numeric|min:0|max:9999999999',
-                'qty' => 'required|integer|min:0|max:1000000',
+                'qty' => 'required|numeric|min:0|max:1000000',
             ], [
                 'merk.required' => 'MERK wajib diisi',
                 'varian.required' => 'VARIAN wajib diisi',
@@ -522,7 +523,7 @@ class GudangController extends Controller
                 'harga.required' => 'HARGA wajib diisi',
                 'harga.numeric' => 'HARGA harus berupa angka',
                 'harga.min' => 'HARGA tidak boleh negatif',
-                'qty.integer' => 'QTY harus bilangan bulat',
+                'qty.numeric' => 'QTY harus berupa angka',
                 'qty.min' => 'QTY tidak boleh negatif',
                 '*.max' => ':attribute terlalu panjang/besar',
             ]);
@@ -580,7 +581,7 @@ class GudangController extends Controller
                 'harga' => $data['harga'],
                 'stocks' => [],
             ];
-            $plan[$sizeKey]['stocks'][$storeId] = (int) $data['qty'];
+            $plan[$sizeKey]['stocks'][$storeId] = QtyFormatter::normalize((float) $data['qty']);
 
             $isNewProduct = !isset($existingProducts[$pKey]);
             $isNewVariant = $isNewProduct || !isset($existingProducts[$pKey]['variants'][$vKey]);
@@ -1468,7 +1469,7 @@ class GudangController extends Controller
             try {
                 if ($invoice->from_store_id) {
                     foreach ($invoice->items as $item) {
-                        $this->incrementInventory($invoice->from_store_id, $item->product_variant_size_id, (int) $item->qty);
+                        $this->incrementInventory($invoice->from_store_id, $item->product_variant_size_id, QtyFormatter::normalize((float) $item->qty));
                     }
                 }
 
@@ -1521,7 +1522,7 @@ class GudangController extends Controller
                     $originStoreId = $invoice->from_store_id ?? $transfer->from_store_id;
                     if ($originStoreId) {
                         foreach ($invoice->items as $item) {
-                            $this->incrementInventory($originStoreId, $item->product_variant_size_id, (int) $item->qty);
+                            $this->incrementInventory($originStoreId, $item->product_variant_size_id, QtyFormatter::normalize((float) $item->qty));
                         }
                     }
 
@@ -1538,7 +1539,7 @@ class GudangController extends Controller
                 }
             } else {
                 foreach ($transfer->items as $item) {
-                    $qtyToReverse = max(0, (int) $item->qty - (int) ($item->returned_qty ?? 0));
+                    $qtyToReverse = QtyFormatter::normalize(max(0.0, (float) $item->qty - (float) ($item->returned_qty ?? 0)));
                     if ($qtyToReverse <= 0) {
                         continue;
                     }
@@ -1552,7 +1553,7 @@ class GudangController extends Controller
                             ->where('product_variant_size_id', $item->product_variant_size_id)
                             ->first();
                         if ($invTo) {
-                            $invTo->qty = max(0, $invTo->qty - $qtyToReverse);
+                            $invTo->qty = QtyFormatter::normalize(max(0.0, (float) $invTo->qty - $qtyToReverse));
                             $invTo->save();
                         }
                     }
@@ -1585,7 +1586,7 @@ class GudangController extends Controller
         }
     }
 
-    private function incrementInventory(int $storeId, int $sizeId, int $qty): void
+    private function incrementInventory(int $storeId, int $sizeId, float|int $qty): void
     {
         $this->inventoryService->increment($storeId, $sizeId, $qty);
     }
@@ -1639,14 +1640,14 @@ class GudangController extends Controller
                 'invoice_id' => $invoice->id,
                 'invoice_number' => $invoice->invoice_number,
                 'is_cancelled' => (bool) ($invoice->is_cancelled ?? false),
-                'total_qty' => (int) $invoice->items->sum('qty'),
+                'total_qty' => QtyFormatter::normalize((float) $invoice->items->sum('qty')),
                 'items' => $invoice->items->map(fn ($it) => [
                     'id' => $it->id,
                     'product_name' => $it->product?->name ?? '-',
                     'variant_name' => $it->productVariant?->name ?? '-',
                     'ketebalan' => $it->productVariant?->ketebalan,
                     'size' => $it->productVariantSize?->size ?? '-',
-                    'qty' => (int) $it->qty,
+                    'qty' => QtyFormatter::normalize((float) $it->qty),
                     'notes' => $it->notes,
                 ])->values(),
             ];
@@ -1708,14 +1709,14 @@ class GudangController extends Controller
                 'invoice_id' => $transfer->invoice?->id,
                 'invoice_number' => $transfer->invoice?->invoice_number,
                 'is_cancelled' => (bool) ($transfer->invoice?->is_cancelled ?? false),
-                'total_qty' => (int) $transfer->items->sum('qty'),
+                'total_qty' => QtyFormatter::normalize((float) $transfer->items->sum('qty')),
                 'items' => $transfer->items->map(fn ($it) => [
                     'id' => $it->id,
                     'product_name' => $it->product?->name ?? '-',
                     'variant_name' => $it->productVariant?->name ?? '-',
                     'ketebalan' => $it->productVariant?->ketebalan,
                     'size' => $it->productVariantSize?->size ?? '-',
-                    'qty' => (int) $it->qty,
+                    'qty' => QtyFormatter::normalize((float) $it->qty),
                     'notes' => null,
                 ])->values(),
             ];

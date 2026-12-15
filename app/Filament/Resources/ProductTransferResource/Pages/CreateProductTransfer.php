@@ -4,6 +4,7 @@ namespace App\Filament\Resources\ProductTransferResource\Pages;
 
 use App\Filament\Resources\ProductTransferResource;
 use App\Filament\Support\BranchScope;
+use App\Filament\Support\QtyFormatter;
 use App\Models\ProductTransfer;
 use App\Models\ProductTransferItem;
 use App\Models\ProductTransferPayment;
@@ -55,7 +56,7 @@ class CreateProductTransfer extends CreateRecord
         foreach ($rawItems as $row) {
             $items[] = [
                 'product_variant_size_id' => (int) $row['product_variant_size_id'],
-                'qty' => (int) $row['qty'],
+                'qty' => QtyFormatter::normalize(QtyFormatter::parse($row['qty'] ?? 0)),
             ];
         }
 

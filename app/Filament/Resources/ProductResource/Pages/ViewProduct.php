@@ -4,6 +4,7 @@ namespace App\Filament\Resources\ProductResource\Pages;
 
 use App\Filament\Resources\ProductResource;
 use App\Filament\Support\BranchScope;
+use App\Filament\Support\QtyFormatter;
 use App\Models\ProductVariant;
 use App\Models\Store;
 use Filament\Actions\Action;
@@ -85,14 +86,14 @@ class ViewProduct extends ViewRecord
         foreach ($variant->sizes as $size) {
             $byStore = [];
             foreach ($size->inventory as $inv) {
-                $byStore[(int) $inv->store_id] = (int) $inv->qty;
+                $byStore[(int) $inv->store_id] = QtyFormatter::normalize((float) $inv->qty);
             }
             $sizes[] = [
                 'id' => $size->id,
                 'size' => $size->size,
                 'price' => (float) $size->price,
                 'by_store' => $byStore,
-                'total' => array_sum($byStore),
+                'total' => QtyFormatter::normalize(array_sum($byStore)),
             ];
         }
 
@@ -120,7 +121,9 @@ class ViewProduct extends ViewRecord
             },
         ]);
 
-        return $this->record->variants->map(function ($variant) {
+        $canViewCostPrice = ProductResource::canViewCostPrice();
+
+        return $this->record->variants->map(function ($variant) use ($canViewCostPrice) {
             return [
                 'id' => $variant->id,
                 'name' => $variant->name,
@@ -130,7 +133,8 @@ class ViewProduct extends ViewRecord
                     'id' => $size->id,
                     'size' => $size->size,
                     'price' => (float) $size->price,
-                    'qty' => (int) $size->inventory->sum('qty'),
+                    'cost_price' => ($canViewCostPrice && $size->cost_price !== null) ? (float) $size->cost_price : null,
+                    'qty' => QtyFormatter::normalize((float) $size->inventory->sum('qty')),
                 ])->all(),
             ];
         })->all();

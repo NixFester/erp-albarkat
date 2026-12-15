@@ -4,6 +4,7 @@ namespace App\Filament\Resources;
 
 use App\Filament\Resources\InvoiceResource\Pages;
 use App\Filament\Support\BranchScope;
+use App\Filament\Support\QtyFormatter;
 use App\Filament\Support\RupiahInput;
 use App\Models\Inventory;
 use App\Models\Invoice;
@@ -145,8 +146,8 @@ class InvoiceResource extends Resource
                                 TextInput::make('qty')
                                     ->label('Jumlah')
                                     ->numeric()
-                                    ->integer()
-                                    ->minValue(1)
+                                    ->step('0.01')
+                                    ->minValue(0.01)
                                     ->default(1)
                                     ->required()
                                     ->live(onBlur: true),
@@ -156,10 +157,10 @@ class InvoiceResource extends Resource
                                 TextEntry::make('line_subtotal')
                                     ->label('Subtotal')
                                     ->state(function (Get $get): string {
-                                        $qty = (int) ($get('qty') ?? 0);
+                                        $qty = QtyFormatter::parse($get('qty'));
                                         $price = static::parseRupiah($get('price'));
 
-                                        return RupiahInput::format($qty * $price);
+                                        return RupiahInput::format(round($qty * $price, 2));
                                     }),
                             ]),
                     ]),
@@ -433,11 +434,11 @@ class InvoiceResource extends Resource
             }
 
             $options[$size->id] = sprintf(
-                '%s — %s (%s) | Stok: %d | %s',
+                '%s — %s (%s) | Stok: %s | %s',
                 $product->name,
                 $variant->name,
                 $size->size,
-                (int) $inv->qty,
+                QtyFormatter::format($inv->qty),
                 RupiahInput::format($size->price),
             );
         }
@@ -469,11 +470,11 @@ class InvoiceResource extends Resource
     {
         $total = 0.0;
         foreach ($items as $item) {
-            $qty = (int) ($item['qty'] ?? 0);
+            $qty = QtyFormatter::parse($item['qty'] ?? 0);
             $price = static::parseRupiah($item['price'] ?? 0);
             $total += $qty * $price;
         }
 
-        return $total;
+        return round($total, 2);
     }
 }

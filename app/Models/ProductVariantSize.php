@@ -13,6 +13,12 @@ class ProductVariantSize extends Model
         'product_variant_id',
         'size',
         'price',
+        'cost_price',
+    ];
+
+    protected $casts = [
+        'price' => 'decimal:2',
+        'cost_price' => 'decimal:2',
     ];
 
     public function variant()

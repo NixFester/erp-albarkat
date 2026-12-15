@@ -7,7 +7,7 @@
     $sender = $suratJalan['sender'] ?? [];
     $items = collect($suratJalan['items'] ?? []);
     $rowCount = max(7, $items->count());
-    $totalQty = $items->sum(fn ($it) => (int) ($it['qty'] ?? 0));
+    $totalQty = $items->sum(fn ($it) => (float) ($it['qty'] ?? 0));
     $dateFormatted = !empty($suratJalan['date'])
         ? \Carbon\Carbon::parse($suratJalan['date'])->locale('id')->translatedFormat('d F Y')
         : '-';
@@ -180,7 +180,7 @@
                 <tr>
                     <td style="text-align: center;">{{ $i + 1 }}</td>
                     <td>{{ $item['name'] ?? '' }}</td>
-                    <td style="text-align: center;">{{ isset($item['qty']) ? (int) $item['qty'] : '' }}</td>
+                    <td style="text-align: center;">{{ isset($item['qty']) ? \App\Filament\Support\QtyFormatter::format($item['qty']) : '' }}</td>
                     <td>{!! !empty($item['notes']) ? nl2br(e($item['notes'])) : '' !!}</td>
                 </tr>
             @endfor
@@ -188,7 +188,7 @@
         <tfoot>
             <tr>
                 <td colspan="2" style="text-align: center;">Total</td>
-                <td style="text-align: center;">{{ $totalQty }}</td>
+                <td style="text-align: center;">{{ \App\Filament\Support\QtyFormatter::format($totalQty) }}</td>
                 <td></td>
             </tr>
         </tfoot>

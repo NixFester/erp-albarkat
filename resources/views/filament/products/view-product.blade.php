@@ -1,8 +1,10 @@
 @php
     use App\Filament\Resources\ProductResource;
+    use App\Filament\Support\QtyFormatter;
     use App\Filament\Support\RupiahInput;
 
     $canViewAllStores = ProductResource::canViewAllStoreStocks();
+    $canViewCostPrice = ProductResource::canViewCostPrice();
     $variants = $this->getVariantCards();
     $availability = $this->getAvailabilityData();
     $stockScopeLabel = $canViewAllStores ? 'Semua Cabang' : (auth()->user()?->store?->name ?? 'Cabang Ini');
@@ -53,9 +55,14 @@
                                                 <span class="font-semibold text-[#0F241C]">{{ $size['size'] }}</span>
                                                 <span class="mx-1.5 text-[#C2CFC7]">|</span>
                                                 <span class="font-bold text-[#0E4A36] tabular-nums">{{ RupiahInput::format($size['price']) }}</span>
+                                                @if ($canViewCostPrice && ($size['cost_price'] ?? null) !== null)
+                                                    <span class="mt-0.5 inline-flex items-center rounded bg-sky-50 px-1.5 py-0.5 text-[11px] font-semibold text-sky-800 border border-sky-200 tabular-nums">
+                                                        Modal: {{ RupiahInput::format($size['cost_price']) }}
+                                                    </span>
+                                                @endif
                                             </div>
                                             <span class="rounded-md px-2 py-0.5 text-xs font-bold tabular-nums {{ $size['qty'] > 0 ? 'bg-[#0E4A36]/12 text-[#0E4A36]' : 'bg-stone-200 text-stone-700' }}">
-                                                Stok: {{ number_format($size['qty'], 0, ',', '.') }}
+                                                Stok: {{ QtyFormatter::format($size['qty']) }}
                                             </span>
                                         </div>
                                     @empty
@@ -120,20 +127,20 @@
                                     <span class="font-semibold text-[#0E4A36] tabular-nums">{{ RupiahInput::format($size['price']) }}</span>
                                 </div>
                                 <span class="rounded-full bg-[#0E4A36] px-2.5 py-0.5 text-xs font-bold text-white tabular-nums">
-                                    Total: {{ number_format((int) $size['total'], 0, ',', '.') }} pcs
+                                    Total: {{ QtyFormatter::format($size['total']) }} pcs
                                 </span>
                             </div>
 
                             <div class="divide-y divide-[#E4EBE6]">
                                 @foreach ($availability['stores'] as $store)
-                                    @php $qty = (int) ($size['by_store'][$store->id] ?? 0); @endphp
+                                    @php $qty = (float) ($size['by_store'][$store->id] ?? 0); @endphp
                                     <div class="flex items-center justify-between px-4 py-2.5 text-sm hover:bg-[#F2F8F4]">
                                         <span class="flex items-center gap-2 font-medium text-[#0F241C]">
                                             <x-filament::icon icon="heroicon-o-building-storefront" class="h-4 w-4 text-[#14634A]" />
                                             <span>{{ $store->name }}</span>
                                         </span>
                                         <span class="rounded-md px-2.5 py-0.5 text-xs font-bold tabular-nums {{ $qty > 0 ? 'bg-emerald-100 text-[#0E4A36]' : 'bg-stone-100 text-[#64746C]' }}">
-                                            {{ number_format($qty, 0, ',', '.') }} pcs
+                                            {{ QtyFormatter::format($qty) }} pcs
                                         </span>
                                     </div>
                                 @endforeach

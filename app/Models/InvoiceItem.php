@@ -17,6 +17,7 @@ class InvoiceItem extends Model
         'qty',
         'price',
         'catalog_price',
+        'cost_price',
         'subtotal',
         'notes',
         'product_transfer_item_id',
@@ -25,6 +26,7 @@ class InvoiceItem extends Model
     protected $casts = [
         'price' => 'decimal:2',
         'catalog_price' => 'decimal:2',
+        'cost_price' => 'decimal:2',
         'subtotal' => 'decimal:2',
     ];
 

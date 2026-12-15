@@ -4,6 +4,7 @@ namespace App\Filament\Resources;
 
 use App\Filament\Resources\ProductResource\Pages;
 use App\Filament\Support\BranchScope;
+use App\Filament\Support\QtyFormatter;
 use App\Filament\Support\RupiahInput;
 use App\Models\Product;
 use App\Models\User;
@@ -40,6 +41,11 @@ class ProductResource extends Resource
     public static function canViewAllStoreStocks(?User $user = null): bool
     {
         return ($user ?? Auth::user())?->role === 'super_admin';
+    }
+
+    public static function canViewCostPrice(?User $user = null): bool
+    {
+        return in_array(($user ?? Auth::user())?->role, ['super_admin', 'admin_gudang', 'admin_acc'], true);
     }
 
     public static function scopedStoreId(?User $user = null): ?int
@@ -128,6 +134,9 @@ class ProductResource extends Resource
                                             ->maxLength(100),
                                         RupiahInput::make('price', 'Harga Katalog')
                                             ->required(),
+                                        RupiahInput::make('cost_price', 'Harga Modal / Pokok')
+                                            ->helperText('Hanya terlihat oleh Super Admin, Gudang, dan Keuangan.')
+                                            ->visible(fn (): bool => static::canViewCostPrice()),
                                     ]),
                             ]),
                     ]),
@@ -179,7 +188,7 @@ class ProductResource extends Resource
                             )
                         );
 
-                        return number_format((int) $sum, 0, ',', '.') . ' pcs';
+                        return QtyFormatter::format($sum) . ' pcs';
                     })
                     ->badge()
                     ->icon('heroicon-m-archive-box')
