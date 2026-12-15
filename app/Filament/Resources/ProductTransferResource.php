@@ -7,7 +7,6 @@ use App\Filament\Support\BranchScope;
 use App\Filament\Support\QtyFormatter;
 use App\Filament\Support\RupiahInput;
 use App\Models\Inventory;
-use App\Models\PaymentMethod;
 use App\Models\ProductTransfer;
 use App\Models\ProductVariantSize;
 use App\Models\Store;
@@ -50,7 +49,8 @@ class ProductTransferResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         $query = parent::getEloquentQuery()
-            ->with(['fromStore', 'toStore', 'user', 'confirmedBy', 'cancelledBy', 'items.product', 'items.productVariant', 'items.productVariantSize', 'payments.paymentMethod', 'invoice']);
+            ->where('type', 'out')
+            ->with(['fromStore', 'toStore', 'user', 'confirmedBy', 'cancelledBy', 'items.product', 'items.productVariant', 'items.productVariantSize', 'invoice']);
 
         $effectiveStoreId = BranchScope::effectiveStoreId();
         if ($effectiveStoreId) {
@@ -85,7 +85,6 @@ class ProductTransferResource extends Resource
                                 return [
                                     'out_store' => 'Barang Keluar — Transfer Antar Cabang / ke Pusat',
                                     'out_customer' => 'Barang Keluar — Kirim ke Pelanggan',
-                                    'in_supplier' => 'Barang Masuk — dari Supplier',
                                 ];
                             })
                             ->default('out_store')
@@ -110,25 +109,18 @@ class ProductTransferResource extends Resource
                             ->options(fn () => Store::orderByDesc('is_main')->orderBy('name')->pluck('name', 'id'))
                             ->default(fn () => BranchScope::defaultStoreId())
                             ->disabled(fn (): bool => ! BranchScope::canViewAllStores())
-                            ->dehydrated()
+                            ->dehydrated(fn (Get $get): bool => in_array($get('mode'), ['out_store', 'out_customer'], true))
                             ->visible(fn (Get $get): bool => in_array($get('mode'), ['out_store', 'out_customer'], true))
                             ->required(fn (Get $get): bool => in_array($get('mode'), ['out_store', 'out_customer'], true))
                             ->live()
                             ->afterStateUpdated(fn (Set $set) => $set('items', [['product_variant_size_id' => null, 'qty' => 1, 'unit' => 'Pcs']])),
 
                         Select::make('to_store_id')
-                            ->label(fn (Get $get): string => $get('mode') === 'in_supplier' ? 'Masuk ke Cabang / Gudang' : 'Ke Cabang Tujuan')
+                            ->label('Ke Cabang Tujuan')
                             ->options(fn () => Store::orderByDesc('is_main')->orderBy('name')->pluck('name', 'id'))
-                            ->default(fn (Get $get) => $get('mode') === 'in_supplier' ? BranchScope::defaultStoreId() : null)
-                            ->visible(fn (Get $get): bool => in_array($get('mode'), ['out_store', 'in_supplier'], true))
-                            ->required(fn (Get $get): bool => in_array($get('mode'), ['out_store', 'in_supplier'], true))
-                            ->different('from_store_id'),
-
-                        TextInput::make('supplier_name')
-                            ->label('Nama Supplier')
-                            ->placeholder('Contoh: PT Karpet Nusantara')
-                            ->visible(fn (Get $get): bool => $get('mode') === 'in_supplier')
-                            ->maxLength(255),
+                            ->visible(fn (Get $get): bool => $get('mode') === 'out_store')
+                            ->required(fn (Get $get): bool => $get('mode') === 'out_store')
+                            ->rule(fn (Get $get): ?string => $get('mode') === 'out_store' ? 'different:data.from_store_id' : null),
 
                         TextInput::make('customer_name')
                             ->label('Nama Pelanggan')
@@ -165,11 +157,6 @@ class ProductTransferResource extends Resource
                                     ->searchable()
                                     ->required()
                                     ->options(function (Get $get): array {
-                                        $mode = $get('../../mode');
-                                        if ($mode === 'in_supplier') {
-                                            return static::allCatalogOptions();
-                                        }
-
                                         $storeId = (int) ($get('../../from_store_id') ?: BranchScope::defaultStoreId());
 
                                         return InvoiceResource::availableStockOptions($storeId);
@@ -197,37 +184,6 @@ class ProductTransferResource extends Resource
                                     ->options(QtyFormatter::UNIT_OPTIONS)
                                     ->default('Pcs')
                                     ->required(),
-                            ]),
-                    ]),
-
-                Section::make('Catatan Pembayaran / Termin Supplier (Opsional)')
-                    ->icon('heroicon-o-banknotes')
-                    ->columnSpanFull()
-                    ->columns(1)
-                    ->visible(fn (Get $get): bool => $get('mode') === 'in_supplier')
-                    ->schema([
-                        Repeater::make('payment_links')
-                            ->label('Riwayat Pembayaran / Termin Supplier')
-                            ->defaultItems(0)
-                            ->addActionLabel('Tambah Catatan Pembayaran')
-                            ->columnSpanFull()
-                            ->columns(1)
-                            ->schema([
-                                Select::make('payment_method_id')
-                                    ->label('Metode Pembayaran')
-                                    ->placeholder('Pilih metode (QRIS, Transfer, Cash, dll.)')
-                                    ->options(fn () => PaymentMethod::where('is_active', true)->orderBy('name')->pluck('name', 'id'))
-                                    ->searchable(),
-                                RupiahInput::make('amount', 'Nominal Pembayaran (Opsional)')
-                                    ->helperText('Bisa dikosongkan.'),
-                                TextInput::make('notes')
-                                    ->label('Catatan Pembayaran (Opsional)')
-                                    ->placeholder('Contoh: Bayar termin 1 via QRIS / DP 50%')
-                                    ->maxLength(500),
-                                TextInput::make('link')
-                                    ->label('Link Bukti Pembayaran / Referensi (Opsional)')
-                                    ->placeholder('https://... (bisa dikosongkan)')
-                                    ->maxLength(2048),
                             ]),
                     ]),
             ]);

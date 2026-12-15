@@ -42,8 +42,22 @@
                 <span>Catatan Pembayaran / Termin Supplier ({{ $record->payments->count() }})</span>
             </h3>
             <div class="rounded-xl border border-[#D4DDD7] bg-white p-4">
+                @if ($record->payment_status === 'unpaid' && $record->pendingPayment)
+                    <div class="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span class="font-bold">Status: Belum Bayar — Tercatat di Menu Keuangan → Utang</span>
+                            <span class="font-bold tabular-nums">{{ \App\Filament\Support\RupiahInput::format($record->pendingPayment->amount) }}</span>
+                        </div>
+                        @if (filled($record->pendingPayment->notes))
+                            <p class="mt-1 text-xs text-amber-900">{{ $record->pendingPayment->notes }}</p>
+                        @endif
+                    </div>
+                @endif
+
                 @if ($record->payments->isEmpty())
-                    <p class="text-sm text-[#3B4D45]">Belum ada catatan pembayaran tercatat.</p>
+                    @if ($record->payment_status !== 'unpaid')
+                        <p class="text-sm text-[#3B4D45]">Belum ada catatan pembayaran tercatat.</p>
+                    @endif
                 @else
                     <ul class="space-y-3 text-sm">
                         @foreach ($record->payments as $idx => $payment)

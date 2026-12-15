@@ -19,6 +19,7 @@ class PendingPayment extends Model
         'user_id',
         'type',
         'invoice_id',
+        'product_transfer_id',
         'description',
         'description_lookup_id',
         'attachment_path',
@@ -53,6 +54,11 @@ class PendingPayment extends Model
     public function invoice()
     {
         return $this->belongsTo(Invoice::class);
+    }
+
+    public function productTransfer()
+    {
+        return $this->belongsTo(ProductTransfer::class, 'product_transfer_id');
     }
 
     public function deletedBy()

@@ -28,6 +28,12 @@ class ProductTransferPolicy
             return true;
         }
 
+        if ($user->role === 'admin_toko') {
+            return $transfer->type === 'in'
+                && $user->store_id !== null
+                && (int) $user->store_id === (int) $transfer->to_store_id;
+        }
+
         if ($user->role !== 'admin_gudang') {
             return false;
         }

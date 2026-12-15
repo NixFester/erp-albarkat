@@ -25,6 +25,7 @@ class ProductTransfer extends Model
         'customer_phone',
         'customer_address',
         'supplier_name',
+        'payment_status',
         'transaction_date',
         'status',
         'confirmed_by',
@@ -73,6 +74,11 @@ class ProductTransfer extends Model
     public function invoice()
     {
         return $this->hasOne(Invoice::class);
+    }
+
+    public function pendingPayment()
+    {
+        return $this->hasOne(PendingPayment::class, 'product_transfer_id');
     }
 
     public function confirmedBy()

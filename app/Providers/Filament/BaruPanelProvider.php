@@ -92,6 +92,7 @@ class BaruPanelProvider extends PanelProvider
             ])
             ->navigationGroups([
                 NavigationGroup::make('Penjualan'),
+                NavigationGroup::make('Pembelian'),
                 NavigationGroup::make('Gudang'),
                 NavigationGroup::make('Keuangan'),
                 NavigationGroup::make('Administrasi'),
