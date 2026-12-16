@@ -17,6 +17,7 @@ class Expense extends Model
     protected $fillable = [
         'store_id',
         'user_id',
+        'product_transfer_id',
         'description',
         'description_lookup_id',
         'attachment_path',
@@ -48,6 +49,11 @@ class Expense extends Model
     public function user()
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function productTransfer()
+    {
+        return $this->belongsTo(ProductTransfer::class, 'product_transfer_id');
     }
 
     public function deletedBy()

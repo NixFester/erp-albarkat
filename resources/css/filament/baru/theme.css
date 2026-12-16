@@ -81,6 +81,57 @@
     box-shadow: 6px 0 32px rgba(7, 43, 31, 0.18);
 }
 
+/* Cross-browser Velvet Emerald & Brushed Gold Sidebar Scrollbar */
+.fi-sidebar-nav {
+    color-scheme: dark;
+}
+
+.fi-sidebar-nav::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+.fi-sidebar-nav::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.fi-sidebar-nav::-webkit-scrollbar-thumb {
+    background-color: rgba(242, 208, 123, 0.28);
+    border-radius: 9999px;
+    border: 1px solid transparent;
+    background-clip: content-box;
+    transition: background-color 150ms ease;
+}
+
+.fi-sidebar-nav:hover::-webkit-scrollbar-thumb {
+    background-color: rgba(242, 208, 123, 0.44);
+}
+
+.fi-sidebar-nav::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(242, 208, 123, 0.65);
+}
+
+.fi-sidebar-nav::-webkit-scrollbar-thumb:active {
+    background-color: rgba(242, 208, 123, 0.82);
+}
+
+.fi-sidebar-nav::-webkit-scrollbar-button,
+.fi-sidebar-nav::-webkit-scrollbar-corner {
+    display: none;
+    background: transparent;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+    .fi-sidebar-nav {
+        scrollbar-width: thin;
+        scrollbar-color: rgba(242, 208, 123, 0.38) transparent;
+    }
+
+    .fi-sidebar-nav:hover {
+        scrollbar-color: rgba(242, 208, 123, 0.6) transparent;
+    }
+}
+
 .fi-sidebar-group {
     padding-top: 0.35rem;
 }

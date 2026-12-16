@@ -81,6 +81,11 @@ class ProductTransfer extends Model
         return $this->hasOne(PendingPayment::class, 'product_transfer_id');
     }
 
+    public function expenses()
+    {
+        return $this->hasMany(Expense::class, 'product_transfer_id');
+    }
+
     public function confirmedBy()
     {
         return $this->belongsTo(User::class, 'confirmed_by');

@@ -9,16 +9,19 @@ use App\Filament\Support\RupiahInput;
 use App\Models\Product;
 use App\Models\User;
 use BackedEnum;
+use Filament\Actions\Action;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
+use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
 use UnitEnum;
@@ -47,6 +50,26 @@ class ProductResource extends Resource
     public static function canViewCostPrice(?User $user = null): bool
     {
         return in_array(($user ?? Auth::user())?->role, ['super_admin', 'admin_gudang', 'admin_acc'], true);
+    }
+
+    public static function canCreateFromPurchase(?User $user = null): bool
+    {
+        return in_array(($user ?? Auth::user())?->role, ['admin_toko', 'admin_acc'], true)
+            && session()->has('supplier_purchase_draft');
+    }
+
+    public static function getCreateAuthorizationResponse(): Response
+    {
+        if (static::canCreateFromPurchase()) {
+            return Response::allow();
+        }
+
+        return parent::getCreateAuthorizationResponse();
+    }
+
+    public static function canCreate(): bool
+    {
+        return static::getCreateAuthorizationResponse()->allowed();
     }
 
     public static function scopedStoreId(?User $user = null): ?int
@@ -83,10 +106,27 @@ class ProductResource extends Resource
                     ->columnSpanFull()
                     ->columns(1)
                     ->schema([
+                        TextEntry::make('existing_brand_notice')
+                            ->label('Mode Edit Merk Terdaftar')
+                            ->color('warning')
+                            ->weight('bold')
+                            ->visible(fn ($livewire): bool => $livewire instanceof Pages\CreateProduct && $livewire->existingProductId !== null)
+                            ->state(fn ($livewire): string => $livewire instanceof Pages\CreateProduct
+                                ? "Merk \"{$livewire->duplicateProductName}\" sudah ada di database. Detail varian & ukuran sudah diisi otomatis — Anda dapat memperbarui atau menambah varian/ukuran baru lalu simpan."
+                                : ''),
                         TextInput::make('name')
                             ->label('Nama / Merk Karpet')
                             ->prefixIcon('heroicon-o-tag')
                             ->placeholder('Contoh: Karpet Turki Al-Aqsa')
+                            ->helperText(fn ($livewire): ?string => $livewire instanceof Pages\CreateProduct
+                                ? 'Nama merk dicek otomatis (tidak membedakan huruf besar/kecil). Jika sudah terdaftar, sistem akan menawarkan untuk mengisi detailnya secara otomatis.'
+                                : null)
+                            ->live(onBlur: true)
+                            ->afterStateUpdated(function (?string $state, $livewire): void {
+                                if ($livewire instanceof Pages\CreateProduct) {
+                                    $livewire->checkDuplicateBrand($state);
+                                }
+                            })
                             ->required()
                             ->maxLength(255),
                     ]),
@@ -104,6 +144,17 @@ class ProductResource extends Resource
                             ->addActionLabel('Tambah Varian')
                             ->columnSpanFull()
                             ->columns(1)
+                            ->deleteAction(fn (Action $action) => $action->hidden(function (array $arguments, $livewire): bool {
+                                if (! ($livewire instanceof Pages\CreateProduct) || $livewire->existingProductId === null) {
+                                    return false;
+                                }
+
+                                if (in_array(Auth::user()?->role, ['super_admin', 'admin_gudang'], true)) {
+                                    return false;
+                                }
+
+                                return str_starts_with((string) ($arguments['item'] ?? ''), 'record-');
+                            }))
                             ->schema([
                                 TextInput::make('name')
                                     ->label('Nama Varian / Motif')
@@ -127,6 +178,17 @@ class ProductResource extends Resource
                                     ->addActionLabel('Tambah Ukuran')
                                     ->columnSpanFull()
                                     ->columns(1)
+                                    ->deleteAction(fn (Action $action) => $action->hidden(function (array $arguments, $livewire): bool {
+                                        if (! ($livewire instanceof Pages\CreateProduct) || $livewire->existingProductId === null) {
+                                            return false;
+                                        }
+
+                                        if (in_array(Auth::user()?->role, ['super_admin', 'admin_gudang'], true)) {
+                                            return false;
+                                        }
+
+                                        return str_starts_with((string) ($arguments['item'] ?? ''), 'record-');
+                                    }))
                                     ->schema([
                                         TextInput::make('size')
                                             ->label('Ukuran')

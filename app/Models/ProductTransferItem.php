@@ -15,6 +15,7 @@ class ProductTransferItem extends Model
         'product_variant_size_id',
         'qty',
         'unit',
+        'unit_price',
         'returned_qty',
     ];
 

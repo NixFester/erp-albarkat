@@ -461,17 +461,7 @@ class InvoiceResource extends Resource
 
     public static function parseRupiah(mixed $value): float
     {
-        if ($value === null || $value === '') {
-            return 0.0;
-        }
-
-        if (is_numeric($value)) {
-            return (float) $value;
-        }
-
-        $digits = preg_replace('/[^0-9]/', '', (string) $value);
-
-        return $digits === '' ? 0.0 : (float) $digits;
+        return RupiahInput::parse($value);
     }
 
     /**

@@ -32,7 +32,8 @@ class ListProducts extends ListRecords
         return [
             CreateAction::make()
                 ->icon('heroicon-o-plus-circle')
-                ->label(' Tambah Karpet'),
+                ->label(' Tambah Karpet')
+                ->visible(fn (): bool => in_array(Auth::user()?->role, ['super_admin', 'admin_gudang'], true)),
 
             Action::make('export_excel')
                 ->label('Export Excel')

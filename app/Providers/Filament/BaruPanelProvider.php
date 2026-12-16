@@ -5,7 +5,6 @@ namespace App\Providers\Filament;
 use App\Filament\Pages\Auth\Login;
 use App\Filament\Pages\Dashboard;
 use App\Http\Middleware\SetIndonesianLocale;
-use BezhanSalleh\FilamentShield\FilamentShieldPlugin;
 use Filament\Enums\ThemeMode;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -95,7 +94,6 @@ class BaruPanelProvider extends PanelProvider
                 NavigationGroup::make('Gudang'),
                 NavigationGroup::make('Keuangan'),
                 NavigationGroup::make('Administrasi'),
-                NavigationGroup::make('Pengaturan'),
             ])
             ->databaseNotifications()
             ->databaseNotificationsPollingInterval('30s')
@@ -106,12 +104,6 @@ class BaruPanelProvider extends PanelProvider
                 Dashboard::class,
             ])
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\\Filament\\Widgets')
-            ->plugins([
-                FilamentShieldPlugin::make()
-                    ->navigationGroup('Pengaturan')
-                    ->navigationLabel('Hak Akses')
-                    ->navigationSort(99),
-            ])
             ->middleware([
                 DisableBladeIconComponents::class,
                 EncryptCookies::class,
