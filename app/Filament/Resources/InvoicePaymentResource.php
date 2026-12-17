@@ -11,6 +11,7 @@ use App\Models\Store;
 use BackedEnum;
 use Filament\Forms\Components\DatePicker;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Infolists\Components\ViewEntry;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
@@ -26,7 +27,7 @@ class InvoicePaymentResource extends Resource
 {
     protected static ?string $model = InvoicePayment::class;
 
-    protected static string | UnitEnum | null $navigationGroup = 'Keuangan';
+    protected static string|UnitEnum|null $navigationGroup = 'Keuangan';
 
     protected static ?string $navigationLabel = 'Uang Masuk';
 
@@ -34,7 +35,7 @@ class InvoicePaymentResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Uang Masuk';
 
-    protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-arrow-down-circle';
+    protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-arrow-down-circle';
 
     protected static ?int $navigationSort = 1;
 
@@ -97,7 +98,7 @@ class InvoicePaymentResource extends Resource
                         TextEntry::make('storedBy.name')
                             ->label('Diverifikasi Oleh')
                             ->state(fn (InvoicePayment $record): string => ($record->is_stored && $record->storedBy)
-                                ? $record->storedBy->name . ($record->stored_at ? ' (' . $record->stored_at->format('d/m/Y H:i') . ')' : '')
+                                ? $record->storedBy->name.($record->stored_at ? ' ('.$record->stored_at->format('d/m/Y H:i').')' : '')
                                 : '-'),
                         TextEntry::make('user.name')
                             ->label('Dicatat Oleh')
@@ -109,6 +110,11 @@ class InvoicePaymentResource extends Resource
                             ->label('Catatan')
                             ->columnSpanFull()
                             ->state(fn (InvoicePayment $record): string => $record->notes ?: '-'),
+                        ViewEntry::make('attachment_path')
+                            ->label('Foto Bukti Pembayaran')
+                            ->columnSpanFull()
+                            ->visible(fn (InvoicePayment $record): bool => filled($record->attachment_path))
+                            ->view('filament.invoice-payments.proof-preview'),
                     ]),
             ]);
     }
@@ -138,6 +144,7 @@ class InvoicePaymentResource extends Resource
                     ->label('Metode')
                     ->badge()
                     ->icon(fn (InvoicePayment $record): string => static::isCashPayment($record) ? 'heroicon-m-banknotes' : 'heroicon-m-credit-card')
+                    ->description(fn (InvoicePayment $record): ?string => filled($record->attachment_path) ? 'Ada Bukti Pembayaran' : null)
                     ->color('gray'),
                 TextColumn::make('amount')
                     ->label('Nominal')
@@ -198,8 +205,6 @@ class InvoicePaymentResource extends Resource
 
     public static function isCashPayment(InvoicePayment $payment): bool
     {
-        $methodName = strtolower((string) ($payment->paymentMethod?->name ?? ''));
-
-        return $methodName === 'cash' || str_contains($methodName, 'tunai') || str_contains($methodName, 'cash');
+        return PaymentMethod::isCashName($payment->paymentMethod?->name);
     }
 }

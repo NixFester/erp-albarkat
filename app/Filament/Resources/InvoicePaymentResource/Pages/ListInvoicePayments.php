@@ -6,12 +6,15 @@ use App\Filament\Resources\CashTransferResource;
 use App\Filament\Resources\InvoicePaymentResource;
 use App\Filament\Resources\InvoicePaymentResource\Widgets\IncomingCashTransfersWidget;
 use App\Filament\Resources\InvoicePaymentResource\Widgets\UangMasukStatsWidget;
+use App\Models\CashTransfer;
 use Filament\Actions\Action;
 use Filament\Resources\Pages\ListRecords;
 use Illuminate\Support\Facades\Gate;
 
 class ListInvoicePayments extends ListRecords
 {
+    protected static ?string $title = 'Uang Masuk';
+
     protected static string $resource = InvoicePaymentResource::class;
 
     protected function getHeaderActions(): array
@@ -21,7 +24,7 @@ class ListInvoicePayments extends ListRecords
                 ->label('Kirim Cash Cabang')
                 ->icon('heroicon-o-arrows-right-left')
                 ->color('primary')
-                ->visible(fn (): bool => Gate::allows('viewAny', \App\Models\CashTransfer::class))
+                ->visible(fn (): bool => Gate::allows('viewAny', CashTransfer::class))
                 ->url(fn (): string => CashTransferResource::getUrl()),
         ];
     }

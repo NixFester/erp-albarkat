@@ -4,6 +4,7 @@ namespace App\Filament\Resources\InvoicePaymentResource\Pages;
 
 use App\Filament\Resources\InvoicePaymentResource;
 use App\Filament\Resources\InvoiceResource;
+use App\Filament\Support\BranchScope;
 use App\Models\InvoicePayment;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
@@ -49,6 +50,14 @@ class ViewInvoicePayment extends ViewRecord
                         ->title($newState ? 'Kas ditandai sudah disetor' : 'Status setor dikembalikan ke belum disetor')
                         ->send();
                 }),
+
+            Action::make('lihat_bukti')
+                ->label('Lihat Bukti Pembayaran')
+                ->icon('heroicon-o-photo')
+                ->color('gray')
+                ->visible(fn (): bool => filled($this->record->attachment_path))
+                ->url(fn (): ?string => BranchScope::attachmentUrl($this->record->attachment_path))
+                ->openUrlInNewTab(),
 
             Action::make('lihat_invoice')
                 ->label('Lihat Invoice')

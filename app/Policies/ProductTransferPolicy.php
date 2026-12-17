@@ -38,8 +38,7 @@ class ProductTransferPolicy
             return false;
         }
 
-        return (bool) $user->store?->is_main
-            || ($user->store_id !== null && (int) $user->store_id === (int) $transfer->to_store_id);
+        return $user->store_id !== null && (int) $user->store_id === (int) $transfer->to_store_id;
     }
 
     public function confirm(User $user, ProductTransfer $transfer): bool
@@ -56,13 +55,7 @@ class ProductTransferPolicy
             return false;
         }
 
-        if ($user->store_id !== null && (int) $user->store_id === (int) $transfer->to_store_id) {
-            return true;
-        }
-
-        return $user->role === 'admin_gudang'
-            && (bool) $user->store?->is_main
-            && (bool) $transfer->toStore?->is_main;
+        return $user->store_id !== null && (int) $user->store_id === (int) $transfer->to_store_id;
     }
 
     public function cancelTransfer(User $user, ProductTransfer $transfer): bool
@@ -92,7 +85,7 @@ class ProductTransferPolicy
             return false;
         }
 
-        return (bool) $user->store?->is_main
-            || ($user->store_id !== null && in_array((int) $user->store_id, [(int) $transfer->from_store_id, (int) $transfer->to_store_id], true));
+        return $user->store_id !== null
+            && in_array((int) $user->store_id, [(int) $transfer->from_store_id, (int) $transfer->to_store_id], true);
     }
 }

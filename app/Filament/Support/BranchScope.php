@@ -16,7 +16,7 @@ class BranchScope
     public static function canViewAllStores(?User $user = null): bool
     {
         $user = static::user($user);
-        if (! $user) {
+        if (! $user || $user->role === 'admin_gudang') {
             return false;
         }
 
@@ -71,6 +71,6 @@ class BranchScope
             return $path;
         }
 
-        return asset('storage/' . ltrim($path, '/'));
+        return asset('storage/'.ltrim($path, '/'));
     }
 }

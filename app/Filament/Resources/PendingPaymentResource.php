@@ -28,7 +28,7 @@ class PendingPaymentResource extends Resource
 {
     protected static ?string $model = PendingPayment::class;
 
-    protected static string | UnitEnum | null $navigationGroup = 'Keuangan';
+    protected static string|UnitEnum|null $navigationGroup = 'Keuangan';
 
     protected static ?string $navigationLabel = 'Utang';
 
@@ -36,7 +36,7 @@ class PendingPaymentResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Daftar Utang';
 
-    protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-exclamation-circle';
+    protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-exclamation-circle';
 
     protected static ?int $navigationSort = 5;
 

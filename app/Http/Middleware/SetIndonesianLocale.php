@@ -11,6 +11,8 @@ class SetIndonesianLocale
 {
     public function handle(Request $request, Closure $next): Response
     {
+        config(['app.timezone' => 'Asia/Jakarta']);
+        date_default_timezone_set('Asia/Jakarta');
         app()->setLocale('id');
         Carbon::setLocale('id');
 

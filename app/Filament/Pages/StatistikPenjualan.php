@@ -3,7 +3,6 @@
 namespace App\Filament\Pages;
 
 use App\Filament\Resources\InvoiceResource;
-use App\Filament\Resources\ProductResource;
 use App\Filament\Support\BranchScope;
 use App\Filament\Support\QtyFormatter;
 use App\Filament\Support\SalesReportExcelBuilder;
@@ -21,13 +20,13 @@ use UnitEnum;
 
 class StatistikPenjualan extends Page
 {
-    protected static string | UnitEnum | null $navigationGroup = 'Penjualan';
+    protected static string|UnitEnum|null $navigationGroup = 'Penjualan';
 
     protected static ?string $navigationLabel = 'Statistik & Laporan';
 
     protected static ?string $title = 'Statistik & Laporan Penjualan';
 
-    protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-chart-bar';
+    protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-chart-bar';
 
     protected static ?int $navigationSort = 2;
 
@@ -61,7 +60,7 @@ class StatistikPenjualan extends Page
     {
         return [
             Action::make('export_sales_report')
-                ->label('Export Sales Report (Excel)')
+                ->label('Export Laporan Penjualan (Excel)')
                 ->icon('heroicon-o-arrow-down-tray')
                 ->color('success')
                 ->action(function () {
@@ -88,7 +87,7 @@ class StatistikPenjualan extends Page
                         ? (Store::find($effectiveStoreId)?->name ?? 'Cabang Terpilih')
                         : 'Semua Cabang';
 
-                    $periodLabel = $start->translatedFormat('d M Y') . ' – ' . $end->translatedFormat('d M Y');
+                    $periodLabel = $start->translatedFormat('d M Y').' – '.$end->translatedFormat('d M Y');
 
                     $spreadsheet = SalesReportExcelBuilder::build(
                         invoices: $invoices,
@@ -100,7 +99,7 @@ class StatistikPenjualan extends Page
 
                     return SalesReportExcelBuilder::download(
                         $spreadsheet,
-                        'sales-report-detail-' . now()->format('Y-m-d') . '.xlsx',
+                        'sales-report-detail-'.now()->format('Y-m-d').'.xlsx',
                     );
                 }),
         ];
@@ -196,9 +195,9 @@ class StatistikPenjualan extends Page
         // Query 2: Items (for qty + unit + cost_price commission classification without fan-out)
         $items = empty($invoiceIds)
             ? collect()
-            : InvoiceItem::with('productVariantSize:id,cost_price')
+            : InvoiceItem::with('productVariantSize:id,cost_price,price')
                 ->whereIn('invoice_id', $invoiceIds)
-                ->get(['id', 'invoice_id', 'product_variant_size_id', 'qty', 'unit', 'cost_price']);
+                ->get(['id', 'invoice_id', 'product_variant_size_id', 'qty', 'unit', 'cost_price', 'catalog_price']);
         $qtyByInvoice = $items->groupBy('invoice_id')->map(fn ($rows) => QtyFormatter::normalize((float) $rows->sum('qty')));
         $totalItemsSold = QtyFormatter::normalize((float) $items->sum('qty'));
         $itemsSoldSummary = QtyFormatter::summarizeUnits($items);
@@ -335,7 +334,7 @@ class StatistikPenjualan extends Page
             return [
                 'mode' => 'items',
                 'title' => 'Detail Karpet Terjual',
-                'subtitle' => QtyFormatter::summarizeUnits($items) . ' terjual dari ' . count($invoiceIds) . ' invoice',
+                'subtitle' => QtyFormatter::summarizeUnits($items).' terjual dari '.count($invoiceIds).' invoice',
                 'rows' => $items->map(function (InvoiceItem $item): array {
                     $inv = $item->invoice;
 
@@ -345,7 +344,7 @@ class StatistikPenjualan extends Page
                         'invoice_url' => $item->invoice_id ? InvoiceResource::getUrl('view', ['record' => $item->invoice_id]) : null,
                         'date' => ($inv?->transaction_date ?? $inv?->created_at)?->format('d/m/Y') ?? '-',
                         'product' => $item->product?->name ?? '-',
-                        'variant_size' => trim(($item->productVariant?->name ?? '-') . ' (' . ($item->productVariantSize?->size ?? '-') . ')'),
+                        'variant_size' => trim(($item->productVariant?->name ?? '-').' ('.($item->productVariantSize?->size ?? '-').')'),
                         'qty' => QtyFormatter::normalize((float) $item->qty),
                         'unit' => QtyFormatter::normalizeUnit($item->unit),
                         'price' => (float) $item->price,
@@ -370,8 +369,8 @@ class StatistikPenjualan extends Page
 
             return [
                 'mode' => 'payments',
-                'title' => 'Detail Pembayaran Masuk: ' . ($value ?: 'Lainnya'),
-                'subtitle' => $payments->count() . ' transaksi pembayaran diterima',
+                'title' => 'Detail Pembayaran Masuk: '.($value ?: 'Lainnya'),
+                'subtitle' => $payments->count().' transaksi pembayaran diterima',
                 'rows' => $payments->map(fn (InvoicePayment $p): array => [
                     'invoice_id' => $p->invoice_id,
                     'invoice_number' => $p->invoice?->invoice_number ?? '-',
@@ -395,14 +394,14 @@ class StatistikPenjualan extends Page
             $title = 'Detail Nominal Per Invoice (Urutan Tertinggi)';
             $invoicesQuery->orderByDesc('invoices.total_amount')->orderByDesc('invoices.id');
         } elseif ($type === 'date' && $value) {
-            $title = 'Detail Penjualan Tanggal ' . Carbon::parse($value)->translatedFormat('d F Y');
+            $title = 'Detail Penjualan Tanggal '.Carbon::parse($value)->translatedFormat('d F Y');
             $invoicesQuery->where(function ($q) use ($value) {
                 $q->whereDate('invoices.transaction_date', $value)
                     ->orWhere(fn ($sub) => $sub->whereNull('invoices.transaction_date')->whereDate('invoices.created_at', $value));
             })->orderByDesc('invoices.id');
         } elseif ($type === 'status' && $value) {
             $statusNames = ['paid' => 'Lunas', 'partial' => 'Sebagian', 'unpaid' => 'Belum Bayar'];
-            $title = 'Detail Invoice Berstatus: ' . ($statusNames[$value] ?? $value);
+            $title = 'Detail Invoice Berstatus: '.($statusNames[$value] ?? $value);
             $invoicesQuery->where('invoices.payment_status', $value)->orderByDesc('invoices.id');
         } else {
             $title = 'Detail Daftar Invoice Periode Ini';
@@ -414,7 +413,7 @@ class StatistikPenjualan extends Page
         return [
             'mode' => 'invoices',
             'title' => $title,
-            'subtitle' => $invoices->count() . ' invoice aktif ditemukan',
+            'subtitle' => $invoices->count().' invoice aktif ditemukan',
             'rows' => $invoices->map(fn (Invoice $inv): array => [
                 'id' => $inv->id,
                 'invoice_number' => $inv->invoice_number,

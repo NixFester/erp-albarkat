@@ -10,7 +10,7 @@ class CashTransferPolicy
 {
     public function viewAny(User $user): bool
     {
-        return in_array($user->role, ['super_admin', 'admin_acc', 'admin_toko'], true);
+        return in_array($user->role, ['super_admin', 'admin_acc', 'admin_toko', 'admin_gudang'], true);
     }
 
     public function view(User $user, CashTransfer $cashTransfer): bool
@@ -29,7 +29,7 @@ class CashTransferPolicy
 
     public function create(User $user): bool
     {
-        return in_array($user->role, ['super_admin', 'admin_acc', 'admin_toko'], true);
+        return in_array($user->role, ['super_admin', 'admin_acc', 'admin_toko', 'admin_gudang'], true);
     }
 
     public function confirm(User $user, CashTransfer $cashTransfer): bool
@@ -42,7 +42,7 @@ class CashTransferPolicy
             return true;
         }
 
-        if (! in_array($user->role, ['admin_toko', 'admin_acc'], true)) {
+        if (! in_array($user->role, ['admin_toko', 'admin_gudang', 'admin_acc'], true)) {
             return false;
         }
 

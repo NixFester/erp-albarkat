@@ -22,7 +22,7 @@ class ActivityLogResource extends Resource
 {
     protected static ?string $model = Activity::class;
 
-    protected static string | UnitEnum | null $navigationGroup = 'Administrasi';
+    protected static string|UnitEnum|null $navigationGroup = 'Administrasi';
 
     protected static ?string $navigationLabel = 'Log Aktivitas';
 
@@ -30,7 +30,7 @@ class ActivityLogResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Log Aktivitas Audit';
 
-    protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-shield-check';
+    protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-shield-check';
 
     protected static ?int $navigationSort = 4;
 

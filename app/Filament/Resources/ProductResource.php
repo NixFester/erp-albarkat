@@ -30,7 +30,7 @@ class ProductResource extends Resource
 {
     protected static ?string $model = Product::class;
 
-    protected static string | UnitEnum | null $navigationGroup = 'Gudang';
+    protected static string|UnitEnum|null $navigationGroup = 'Gudang';
 
     protected static ?string $navigationLabel = 'Master Karpet';
 
@@ -38,7 +38,7 @@ class ProductResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Master Karpet';
 
-    protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-cube';
+    protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-cube';
 
     protected static ?int $navigationSort = 1;
 
@@ -54,7 +54,7 @@ class ProductResource extends Resource
 
     public static function canCreateFromPurchase(?User $user = null): bool
     {
-        return in_array(($user ?? Auth::user())?->role, ['admin_toko', 'admin_acc'], true)
+        return ($user ?? Auth::user())?->role === 'admin_acc'
             && session()->has('supplier_purchase_draft');
     }
 
@@ -93,6 +93,7 @@ class ProductResource extends Resource
                         $q->where('store_id', $scopedStoreId);
                     }
                 },
+                'variants.sizes.inventory.store',
             ]);
     }
 
@@ -236,7 +237,8 @@ class ProductResource extends Resource
                     ->searchable(query: function (Builder $query, string $search): Builder {
                         return $query->where(function (Builder $q) use ($search) {
                             $q->where('name', 'like', "%{$search}%")
-                                ->orWhereHas('variants', fn (Builder $v) => $v->where('name', 'like', "%{$search}%"));
+                                ->orWhereHas('variants', fn (Builder $v) => $v->where('name', 'like', "%{$search}%"))
+                                ->orWhereHas('variants.sizes', fn (Builder $s) => $s->where('size', 'like', "%{$search}%"));
                         });
                     })
                     ->sortable()
@@ -244,9 +246,9 @@ class ProductResource extends Resource
                 TextColumn::make('variants_count')
                     ->label('Jumlah Varian')
                     ->icon('heroicon-o-swatch')
-                    ->state(fn (Product $record): string => $record->variants->count() . ' varian'),
+                    ->state(fn (Product $record): string => $record->variants->count().' varian'),
                 TextColumn::make('total_stock')
-                    ->label('Total Stok' . (static::canViewAllStoreStocks() ? ' (Semua Cabang)' : ' (' . (Auth::user()?->store?->name ?? 'Cabang Ini') . ')'))
+                    ->label('Total Stok'.(static::canViewAllStoreStocks() ? ' (Semua Cabang)' : ' ('.(Auth::user()?->store?->name ?? 'Cabang Ini').')'))
                     ->state(function (Product $record): string {
                         $rows = [];
                         foreach ($record->variants as $variant) {
@@ -263,6 +265,65 @@ class ProductResource extends Resource
                     ->badge()
                     ->icon('heroicon-m-archive-box')
                     ->color(fn (Product $record): string => $record->variants->sum(fn ($v) => $v->sizes->sum(fn ($s) => $s->inventory->sum('qty'))) > 0 ? 'success' : 'gray'),
+                TextColumn::make('branch_stocks')
+                    ->label('Stok per Cabang')
+                    ->visible(fn (): bool => static::canViewAllStoreStocks())
+                    ->state(function (Product $record): array {
+                        $grouped = [];
+
+                        foreach ($record->variants as $variant) {
+                            foreach ($variant->sizes as $size) {
+                                $unit = $size->unit ?? 'Pcs';
+
+                                foreach ($size->inventory as $inv) {
+                                    $qty = (float) $inv->qty;
+                                    if ($qty <= 0 || ! $inv->store) {
+                                        continue;
+                                    }
+
+                                    $storeId = (int) $inv->store_id;
+                                    if (! isset($grouped[$storeId])) {
+                                        $grouped[$storeId] = [
+                                            'name' => $inv->store->name,
+                                            'is_main' => (bool) $inv->store->is_main,
+                                            'rows' => [],
+                                        ];
+                                    }
+
+                                    $grouped[$storeId]['rows'][] = [
+                                        'qty' => $qty,
+                                        'unit' => $unit,
+                                    ];
+                                }
+                            }
+                        }
+
+                        if ($grouped === []) {
+                            return ['Stok Habis'];
+                        }
+
+                        uasort($grouped, function (array $a, array $b): int {
+                            if ($a['is_main'] !== $b['is_main']) {
+                                return $a['is_main'] ? -1 : 1;
+                            }
+
+                            return strcmp($a['name'], $b['name']);
+                        });
+
+                        $badges = [];
+                        foreach ($grouped as $storeData) {
+                            $badges[] = sprintf(
+                                '%s: %s',
+                                $storeData['name'],
+                                QtyFormatter::summarizeUnits($storeData['rows']),
+                            );
+                        }
+
+                        return $badges;
+                    })
+                    ->badge()
+                    ->listWithLineBreaks()
+                    ->color(fn (mixed $state): string => $state === 'Stok Habis' ? 'gray' : 'success'),
             ])
             ->filters([
                 TernaryFilter::make('in_stock')

@@ -50,7 +50,7 @@ class ViewSupplierPurchase extends ViewRecord
                         ->columns(1),
                     RupiahInput::make('amount', 'Nominal Pembayaran')
                         ->default(fn () => (float) ($this->record->pendingPayment?->amount ?? 0))
-                        ->helperText(fn (): string => 'Sisa utang saat ini: ' . RupiahInput::format($this->record->pendingPayment?->amount ?? 0) . '. Bisa bayar sebagian (cicilan) atau langsung lunas.')
+                        ->helperText(fn (): string => 'Sisa utang saat ini: '.RupiahInput::format($this->record->pendingPayment?->amount ?? 0).'. Bisa bayar sebagian (cicilan) atau langsung lunas.')
                         ->required(),
                     TextInput::make('notes')
                         ->label('Catatan Pembayaran (Opsional)')
@@ -86,7 +86,7 @@ class ViewSupplierPurchase extends ViewRecord
                             $pendingAmount = round((float) ($transfer->pendingPayment?->amount ?? 0), 2);
                             if ($pendingAmount > 0 && $amount > $pendingAmount) {
                                 throw new RuntimeException(
-                                    'Nominal pembayaran (' . RupiahInput::format($amount) . ') melebihi sisa utang (' . RupiahInput::format($pendingAmount) . ').'
+                                    'Nominal pembayaran ('.RupiahInput::format($amount).') melebihi sisa utang ('.RupiahInput::format($pendingAmount).').'
                                 );
                             }
 
@@ -137,9 +137,9 @@ class ViewSupplierPurchase extends ViewRecord
                                 'total' => $amount,
                                 'is_personal' => false,
                                 'notes' => trim(
-                                    $expensePrefix . ($transfer->supplier_name ?: 'Supplier')
-                                    . " ({$methodName}) — #{$transfer->transnumber}"
-                                    . (filled($data['notes'] ?? null) ? ' — ' . trim((string) $data['notes']) : '')
+                                    $expensePrefix.($transfer->supplier_name ?: 'Supplier')
+                                    ." ({$methodName}) — #{$transfer->transnumber}"
+                                    .(filled($data['notes'] ?? null) ? ' — '.trim((string) $data['notes']) : '')
                                 ),
                                 'transaction_date' => now()->toDateString(),
                             ]);
@@ -180,7 +180,7 @@ class ViewSupplierPurchase extends ViewRecord
                         Notification::make()
                             ->success()
                             ->title('Cicilan utang dicatat')
-                            ->body('Pembayaran ' . RupiahInput::format($amount) . ' masuk ke Uang Keluar. Sisa utang: ' . RupiahInput::format($remaining) . '.')
+                            ->body('Pembayaran '.RupiahInput::format($amount).' masuk ke Uang Keluar. Sisa utang: '.RupiahInput::format($remaining).'.')
                             ->send();
                     }
                 }),
@@ -194,7 +194,7 @@ class ViewSupplierPurchase extends ViewRecord
 
             EditAction::make()
                 ->icon('heroicon-o-pencil-square')
-                ->label('Edit Info & Pembayaran')
+                ->label('Ubah Info & Pembayaran')
                 ->visible(fn (): bool => SupplierPurchaseResource::canEdit($this->record)),
 
             DeleteAction::make()

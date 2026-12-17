@@ -13,6 +13,8 @@ use Illuminate\Support\Facades\Auth;
 
 class ListExpenses extends ListRecords
 {
+    protected static ?string $title = 'Uang Keluar';
+
     protected static string $resource = ExpenseResource::class;
 
     protected function getHeaderActions(): array
@@ -80,7 +82,7 @@ class ListExpenses extends ListRecords
 
                     return ExcelReportBuilder::download(
                         $spreadsheet,
-                        'uang-keluar-' . now()->format('Y-m-d') . '.xlsx',
+                        'uang-keluar-'.now()->format('Y-m-d').'.xlsx',
                     );
                 }),
         ];

@@ -8,6 +8,7 @@ use App\Filament\Support\QtyFormatter;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\InvoicePayment;
+use App\Models\PaymentMethod;
 use App\Models\ProductVariantSize;
 use App\Services\DocumentNumberService;
 use App\Services\FraudNotifier;
@@ -114,7 +115,9 @@ class CreateInvoice extends CreateRecord
                     $size = $sizeCache[$item['product_variant_size_id']];
                     $variant = $size->variant;
                     $catalogPrice = ($size->price !== null && (float) $size->price > 0) ? (float) $size->price : null;
-                    $costPrice = $size->cost_price !== null ? (float) $size->cost_price : null;
+                    $costPrice = ($size->cost_price !== null && (float) $size->cost_price > 0)
+                        ? (float) $size->cost_price
+                        : (($size->price !== null && (float) $size->price > 0) ? (float) $size->price : null);
                     $soldPrice = (float) $item['price'];
                     $unit = $item['unit'] ?? QtyFormatter::normalizeUnit($size->unit);
 
@@ -133,7 +136,7 @@ class CreateInvoice extends CreateRecord
 
                     if ($catalogPrice !== null && $soldPrice < $catalogPrice) {
                         $discountedItems[] = [
-                            'name' => trim(($variant->product?->name ?? '') . ' - ' . $variant->name . ' (' . $size->size . ')'),
+                            'name' => trim(($variant->product?->name ?? '').' - '.$variant->name.' ('.$size->size.')'),
                             'catalog_price' => $catalogPrice,
                             'sold_price' => $soldPrice,
                         ];
@@ -141,12 +144,18 @@ class CreateInvoice extends CreateRecord
                 }
 
                 if ($paidAmount > 0 && ! empty($data['payment_method_id'])) {
+                    $paymentMethodId = (int) $data['payment_method_id'];
+                    $attachmentPath = PaymentMethod::isNonCashId($paymentMethodId)
+                        ? InvoiceResource::normalizeUploadedPath($data['payment_attachment_path'] ?? null)
+                        : null;
+
                     InvoicePayment::create([
                         'invoice_id' => $invoice->id,
-                        'payment_method_id' => (int) $data['payment_method_id'],
+                        'payment_method_id' => $paymentMethodId,
                         'amount' => $paidAmount,
                         'reference_number' => $data['payment_reference'] ?? null,
                         'notes' => $data['payment_notes'] ?? null,
+                        'attachment_path' => $attachmentPath,
                         'user_id' => $user?->id,
                     ]);
                 }

@@ -4,6 +4,7 @@ namespace App\Filament\Pages;
 
 use App\Filament\Support\BranchScope;
 use App\Filament\Support\ExcelReportBuilder;
+use App\Filament\Support\RupiahInput;
 use App\Models\CashTransfer;
 use App\Models\Expense;
 use App\Models\FinanceLookup;
@@ -18,13 +19,13 @@ use UnitEnum;
 
 class LaporanKasBulanan extends Page
 {
-    protected static string | UnitEnum | null $navigationGroup = 'Keuangan';
+    protected static string|UnitEnum|null $navigationGroup = 'Keuangan';
 
     protected static ?string $navigationLabel = 'Laporan Kas Bulanan';
 
     protected static ?string $title = 'Laporan Kas Bulanan (Neraca)';
 
-    protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-document-chart-bar';
+    protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-document-chart-bar';
 
     protected static ?int $navigationSort = 6;
 
@@ -34,7 +35,7 @@ class LaporanKasBulanan extends Page
 
     public string $endDate = '';
 
-    public int | string | null $storeId = '';
+    public int|string|null $storeId = '';
 
     public string $selectedFilter = 'all';
 
@@ -56,7 +57,7 @@ class LaporanKasBulanan extends Page
 
     public static function canAccess(): bool
     {
-        return in_array(Auth::user()?->role, ['super_admin', 'admin_acc', 'admin_toko'], true);
+        return in_array(Auth::user()?->role, ['super_admin', 'admin_acc', 'admin_toko', 'admin_gudang'], true);
     }
 
     public function mount(): void
@@ -96,7 +97,7 @@ class LaporanKasBulanan extends Page
 
                     foreach ($neraca['rows'] as $row) {
                         $keterangan = ! empty($row['is_internal'])
-                            ? 'Mutasi Internal ' . \App\Filament\Support\RupiahInput::format($row['internal_amount']) . ' — ' . ($row['keterangan'] ?: '-')
+                            ? 'Mutasi Internal '.RupiahInput::format($row['internal_amount']).' — '.($row['keterangan'] ?: '-')
                             : ($row['keterangan'] ?: '-');
 
                         $rows[] = [
@@ -115,8 +116,8 @@ class LaporanKasBulanan extends Page
                         reportTitle: 'AL-BARKAT CARPETS — LAPORAN KAS BULANAN (NERACA)',
                         subtitle: sprintf(
                             'Periode: %s s/d %s · Cabang: %s · Dicetak oleh: %s',
-                            $this->startDate,
-                            $this->endDate,
+                            Carbon::parse($this->startDate ?: now()->startOfMonth()->toDateString())->locale('id')->translatedFormat('d M Y'),
+                            Carbon::parse($this->endDate ?: now()->toDateString())->locale('id')->translatedFormat('d M Y'),
                             $storeName,
                             Auth::user()?->name ?? '-',
                         ),
@@ -138,11 +139,11 @@ class LaporanKasBulanan extends Page
 
                     return ExcelReportBuilder::download(
                         $spreadsheet,
-                        'neraca-kas-' . ($this->startDate ?: now()->toDateString()) . '-sd-' . ($this->endDate ?: now()->toDateString()) . '.xlsx',
+                        'neraca-kas-'.($this->startDate ?: now()->toDateString()).'-sd-'.($this->endDate ?: now()->toDateString()).'.xlsx',
                     );
                 }),
             Action::make('download_neraca_csv')
-                ->label('Download CSV Neraca')
+                ->label('Unduh CSV Neraca')
                 ->icon('heroicon-o-document-text')
                 ->color('gray')
                 ->url(fn (): string => route('finance.export.neraca', [
@@ -238,7 +239,7 @@ class LaporanKasBulanan extends Page
                 'timestamp' => $p->created_at?->timestamp ?? 0,
                 'tanggal' => $p->created_at?->format('d/m/Y') ?? '-',
                 'no_bukti' => $p->invoice?->invoice_number ?? '-',
-                'deskripsi' => 'Pembayaran ' . ($p->invoice?->invoice_number ?? ''),
+                'deskripsi' => 'Pembayaran '.($p->invoice?->invoice_number ?? ''),
                 'keterangan' => $p->invoice?->customer_name ?: ($p->notes ?: ($p->paymentMethod?->name ?? '')),
                 'masuk' => (float) $p->amount,
                 'keluar' => 0.0,
@@ -276,7 +277,7 @@ class LaporanKasBulanan extends Page
                     'timestamp' => $txDate?->copy()->startOfDay()->timestamp ?? ($ct->created_at?->timestamp ?? 0),
                     'tanggal' => $txDate?->format('d/m/Y') ?? '-',
                     'no_bukti' => $ct->transfer_number,
-                    'deskripsi' => 'Terima Cash dari ' . ($ct->fromStore?->name ?? '-'),
+                    'deskripsi' => 'Terima Cash dari '.($ct->fromStore?->name ?? '-'),
                     'keterangan' => $ct->notes ?: 'Kirim Cash Antar Cabang',
                     'masuk' => (float) $ct->amount,
                     'keluar' => 0.0,
@@ -297,7 +298,7 @@ class LaporanKasBulanan extends Page
                     'timestamp' => $txDate?->copy()->startOfDay()->timestamp ?? ($ct->created_at?->timestamp ?? 0),
                     'tanggal' => $txDate?->format('d/m/Y') ?? '-',
                     'no_bukti' => $ct->transfer_number,
-                    'deskripsi' => 'Kirim Cash ke ' . ($ct->toStore?->name ?? '-'),
+                    'deskripsi' => 'Kirim Cash ke '.($ct->toStore?->name ?? '-'),
                     'keterangan' => $ct->notes ?: 'Kirim Cash Antar Cabang',
                     'masuk' => 0.0,
                     'keluar' => (float) $ct->amount,
@@ -317,8 +318,8 @@ class LaporanKasBulanan extends Page
                     'timestamp' => $txDate?->copy()->startOfDay()->timestamp ?? ($ct->created_at?->timestamp ?? 0),
                     'tanggal' => $txDate?->format('d/m/Y') ?? '-',
                     'no_bukti' => $ct->transfer_number,
-                    'deskripsi' => 'Mutasi Cash Internal: ' . ($ct->fromStore?->name ?? '-') . ' → ' . ($ct->toStore?->name ?? '-'),
-                    'keterangan' => trim(($ct->notes ? $ct->notes . ' · ' : '') . 'Pilih cabang tertentu untuk melihat posisi Masuk/Keluar per cabang'),
+                    'deskripsi' => 'Mutasi Cash Internal: '.($ct->fromStore?->name ?? '-').' → '.($ct->toStore?->name ?? '-'),
+                    'keterangan' => trim(($ct->notes ? $ct->notes.' · ' : '').'Pilih cabang tertentu untuk melihat posisi Masuk/Keluar per cabang'),
                     'masuk' => 0.0,
                     'keluar' => 0.0,
                     'is_internal' => true,

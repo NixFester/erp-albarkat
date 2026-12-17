@@ -14,13 +14,14 @@ use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Str;
 use UnitEnum;
 
 class StoreResource extends Resource
 {
     protected static ?string $model = Store::class;
 
-    protected static string | UnitEnum | null $navigationGroup = 'Administrasi';
+    protected static string|UnitEnum|null $navigationGroup = 'Administrasi';
 
     protected static ?string $navigationLabel = 'Cabang';
 
@@ -28,7 +29,7 @@ class StoreResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Daftar Cabang';
 
-    protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-building-storefront';
+    protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-building-storefront';
 
     protected static ?int $navigationSort = 2;
 
@@ -88,7 +89,7 @@ class StoreResource extends Resource
                 TextColumn::make('name')
                     ->label('Nama Cabang')
                     ->icon('heroicon-o-building-storefront')
-                    ->description(fn (Store $record): ?string => $record->address ? \Illuminate\Support\Str::limit($record->address, 55) : null)
+                    ->description(fn (Store $record): ?string => $record->address ? Str::limit($record->address, 55) : null)
                     ->searchable(['name', 'address'])
                     ->sortable()
                     ->weight('bold'),
@@ -106,13 +107,13 @@ class StoreResource extends Resource
                 TextColumn::make('phone_number')
                     ->label('Telepon')
                     ->icon('heroicon-o-phone')
-                    ->description(fn (Store $record): ?string => $record->fax ? 'Fax: ' . $record->fax : null)
+                    ->description(fn (Store $record): ?string => $record->fax ? 'Fax: '.$record->fax : null)
                     ->default('-'),
                 TextColumn::make('users_count')
                     ->label('Akun')
                     ->badge()
                     ->icon('heroicon-o-users')
-                    ->state(fn (Store $record): string => $record->users_count . ' akun')
+                    ->state(fn (Store $record): string => $record->users_count.' akun')
                     ->color(fn (Store $record): string => $record->users_count > 0 ? 'info' : 'gray'),
             ]);
     }

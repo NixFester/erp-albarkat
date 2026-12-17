@@ -4,6 +4,7 @@ namespace App\Providers\Filament;
 
 use App\Filament\Pages\Auth\Login;
 use App\Filament\Pages\Dashboard;
+use App\Http\Middleware\EnsureActiveAndRememberSession;
 use App\Http\Middleware\SetIndonesianLocale;
 use Filament\Enums\ThemeMode;
 use Filament\Http\Middleware\Authenticate;
@@ -42,11 +43,15 @@ class BaruPanelProvider extends PanelProvider
             ->renderHook(
                 PanelsRenderHook::HEAD_END,
                 fn (): HtmlString => new HtmlString(
-                    '<script>document.documentElement.classList.remove("dark");</script>' .
-                    '<link rel="preconnect" href="https://fonts.googleapis.com">' .
-                    '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>' .
+                    '<script>document.documentElement.classList.remove("dark");</script>'.
+                    '<link rel="preconnect" href="https://fonts.googleapis.com">'.
+                    '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'.
                     '<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">'
                 )
+            )
+            ->renderHook(
+                PanelsRenderHook::USER_MENU_BEFORE,
+                fn () => view('filament.topbar-wib-date')
             )
             ->renderHook(
                 PanelsRenderHook::SIDEBAR_FOOTER,
@@ -112,6 +117,7 @@ class BaruPanelProvider extends PanelProvider
                 ShareErrorsFromSession::class,
                 PreventRequestForgery::class,
                 AuthenticateSession::class,
+                EnsureActiveAndRememberSession::class,
                 SubstituteBindings::class,
                 SetIndonesianLocale::class,
                 DispatchServingFilamentEvent::class,

@@ -3,6 +3,7 @@
 namespace App\Filament\Support;
 
 use App\Models\Invoice;
+use App\Models\InvoiceItem;
 use Carbon\Carbon;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
@@ -15,6 +16,22 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class SalesReportExcelBuilder
 {
+    public static function resolveUnitCost(InvoiceItem $item): float
+    {
+        foreach ([
+            $item->cost_price,
+            $item->productVariantSize?->cost_price,
+            $item->productVariantSize?->price,
+            $item->catalog_price,
+        ] as $candidate) {
+            if ($candidate !== null && (float) $candidate > 0) {
+                return (float) $candidate;
+            }
+        }
+
+        return 0.0;
+    }
+
     /**
      * Classify an invoice into the 5% ("jual murah" / < 2x cost) or 10% ("jual mahal" / >= 2x cost) bucket.
      *
@@ -26,8 +43,8 @@ class SalesReportExcelBuilder
 
         $totalCost = 0.0;
         foreach ($invoice->items as $item) {
-            $unitCost = $item->cost_price ?? $item->productVariantSize?->cost_price ?? 0;
-            $totalCost += (float) $item->qty * (float) $unitCost;
+            $unitCost = static::resolveUnitCost($item);
+            $totalCost += (float) $item->qty * $unitCost;
         }
         $totalCost = round($totalCost, 2);
 
@@ -181,7 +198,7 @@ class SalesReportExcelBuilder
     }
 
     /**
-     * Build the full 18-column SALES REPORT DETAIL workbook (A..R) matching the client's format.
+     * Build the full 18-column LAPORAN PENJUALAN RINCI workbook (A..R) matching the client's format.
      *
      * @param  iterable<int, Invoice>  $invoices
      */
@@ -205,7 +222,7 @@ class SalesReportExcelBuilder
 
         $spreadsheet = new Spreadsheet;
         $sheet = $spreadsheet->getActiveSheet();
-        $sheet->setTitle('Sales Report Detail');
+        $sheet->setTitle('Laporan Penjualan Rinci');
         $sheet->setShowGridlines(true);
 
         // Column index map (1-based): A..R when $includeCostPrice = true
@@ -242,7 +259,7 @@ class SalesReportExcelBuilder
 
         // Row 1: SALES REPORT DETAIL
         $sheet->mergeCells("A1:{$lastColLetter}1");
-        $sheet->setCellValue('A1', 'SALES REPORT DETAIL');
+        $sheet->setCellValue('A1', 'LAPORAN PENJUALAN RINCI');
         $sheet->getRowDimension(1)->setRowHeight(24);
         $sheet->getStyle("A1:{$lastColLetter}1")->applyFromArray([
             'font' => ['name' => 'Calibri', 'bold' => true, 'size' => 14, 'underline' => true, 'color' => ['argb' => 'FF0E4A36']],
@@ -251,7 +268,7 @@ class SalesReportExcelBuilder
 
         // Row 2: Branch & Period
         $sheet->mergeCells("A2:{$lastColLetter}2");
-        $sheet->setCellValue('A2', mb_strtoupper($branchLabel) . ' | Periode: ' . $periodLabel);
+        $sheet->setCellValue('A2', mb_strtoupper($branchLabel).' | Periode: '.$periodLabel);
         $sheet->getRowDimension(2)->setRowHeight(20);
         $sheet->getStyle("A2:{$lastColLetter}2")->applyFromArray([
             'font' => ['name' => 'Calibri', 'bold' => true, 'size' => 11, 'underline' => true, 'color' => ['argb' => 'FF0F241C']],
@@ -259,7 +276,7 @@ class SalesReportExcelBuilder
         ]);
 
         // Row 3: Created by
-        $sheet->setCellValue('A3', 'Create : ' . $createdBy);
+        $sheet->setCellValue('A3', 'Dibuat : '.$createdBy);
         $sheet->getRowDimension(3)->setRowHeight(18);
         $sheet->getStyle('A3')->applyFromArray([
             'font' => ['name' => 'Calibri', 'size' => 10, 'color' => ['argb' => 'FF0F241C']],
@@ -301,11 +318,11 @@ class SalesReportExcelBuilder
         $mergedSingleHeaders = [
             $colTanggal => 'TANGGAL',
             $colNoInv => 'NO INVOICE',
-            $colCustomer => 'NAMA CUSTOMER',
+            $colCustomer => 'NAMA PELANGGAN',
             $colBarang => 'NAMA BARANG',
             $colQty => 'QTY',
             $colSatuan => 'SATUAN',
-            $colGrand => 'GRAND TOTAL',
+            $colGrand => 'TOTAL KESELURUHAN',
         ];
         foreach ($mergedSingleHeaders as $idx => $title) {
             $letter = Coordinate::stringFromColumnIndex($idx);
@@ -323,7 +340,7 @@ class SalesReportExcelBuilder
         $sheet->setCellValue("{$colHargaSatuanLetter}5", 'PENJUALAN');
         $sheet->setCellValue("{$colHargaSatuanLetter}6", 'HARGA SATUAN');
         $sheet->setCellValue("{$colSubTotalLetter}6", 'SUB TOTAL');
-        $sheet->setCellValue("{$colTotalSalesLetter}6", 'TOTAL SALES');
+        $sheet->setCellValue("{$colTotalSalesLetter}6", 'TOTAL PENJUALAN');
 
         // Totals above 5% and 10%
         $sheet->setCellValue("{$col5Letter}5", $summary['total_5']);
@@ -336,11 +353,11 @@ class SalesReportExcelBuilder
         // Grouped header: JENIS PEMBAYARAN TRANSAKSI across EDC..PIUTANG
         $sheet->mergeCells("{$colEdcLetter}5:{$colPiutangLetter}5");
         $sheet->setCellValue("{$colEdcLetter}5", 'JENIS PEMBAYARAN TRANSAKSI');
-        $sheet->setCellValue(Coordinate::stringFromColumnIndex($colEdc) . '6', 'EDC');
-        $sheet->setCellValue(Coordinate::stringFromColumnIndex($colCash) . '6', 'CASH');
-        $sheet->setCellValue(Coordinate::stringFromColumnIndex($colTransfer) . '6', 'TRANSFER');
-        $sheet->setCellValue(Coordinate::stringFromColumnIndex($colQris) . '6', 'QRIS');
-        $sheet->setCellValue(Coordinate::stringFromColumnIndex($colPiutang) . '6', 'PIUTANG');
+        $sheet->setCellValue(Coordinate::stringFromColumnIndex($colEdc).'6', 'EDC');
+        $sheet->setCellValue(Coordinate::stringFromColumnIndex($colCash).'6', 'CASH');
+        $sheet->setCellValue(Coordinate::stringFromColumnIndex($colTransfer).'6', 'TRANSFER');
+        $sheet->setCellValue(Coordinate::stringFromColumnIndex($colQris).'6', 'QRIS');
+        $sheet->setCellValue(Coordinate::stringFromColumnIndex($colPiutang).'6', 'PIUTANG');
 
         $sheet->getStyle("A5:{$lastColLetter}6")->applyFromArray([
             'font' => ['name' => 'Calibri', 'bold' => true, 'size' => 10, 'color' => ['argb' => 'FF0E3A2B']],
@@ -408,7 +425,7 @@ class SalesReportExcelBuilder
 
                         $qtyVal = QtyFormatter::normalize((float) $item->qty);
                         $unitVal = QtyFormatter::normalizeUnit($item->unit);
-                        $unitCost = (float) ($item->cost_price ?? $item->productVariantSize?->cost_price ?? 0);
+                        $unitCost = static::resolveUnitCost($item);
                         $unitPrice = (float) $item->price;
                         $subTotal = round((float) $item->subtotal, 2);
 

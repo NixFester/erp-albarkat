@@ -19,22 +19,42 @@
                         <x-filament::icon icon="heroicon-o-calendar-days" class="h-4 w-4 text-[#14634A]" />
                         <span>Dari Tanggal</span>
                     </label>
-                    <input
-                        type="date"
-                        wire:model.live="startDate"
-                        class="w-full rounded-lg border border-[#C2CFC7] bg-white px-3 py-2 text-sm text-[#0F241C]"
-                    />
+                    <div class="relative">
+                        <div class="flex items-center justify-between rounded-lg border border-[#C2CFC7] bg-white px-3 py-2 text-sm font-medium text-[#0F241C]">
+                            <span class="tabular-nums">
+                                {{ $startDate ? \Carbon\Carbon::parse($startDate)->timezone('Asia/Jakarta')->locale('id')->translatedFormat('d/m/Y (d M Y)') : '-' }}
+                            </span>
+                            <x-filament::icon icon="heroicon-o-calendar" class="h-4 w-4 text-[#14634A]" />
+                        </div>
+                        <input
+                            type="date"
+                            wire:model.live="startDate"
+                            onclick="this.showPicker && this.showPicker()"
+                            aria-label="Dari Tanggal"
+                            class="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                        />
+                    </div>
                 </div>
                 <div>
                     <label class="flex items-center gap-1.5 text-sm font-semibold text-[#0F241C] mb-1.5">
                         <x-filament::icon icon="heroicon-o-calendar-days" class="h-4 w-4 text-[#14634A]" />
                         <span>Sampai Tanggal</span>
                     </label>
-                    <input
-                        type="date"
-                        wire:model.live="endDate"
-                        class="w-full rounded-lg border border-[#C2CFC7] bg-white px-3 py-2 text-sm text-[#0F241C]"
-                    />
+                    <div class="relative">
+                        <div class="flex items-center justify-between rounded-lg border border-[#C2CFC7] bg-white px-3 py-2 text-sm font-medium text-[#0F241C]">
+                            <span class="tabular-nums">
+                                {{ $endDate ? \Carbon\Carbon::parse($endDate)->timezone('Asia/Jakarta')->locale('id')->translatedFormat('d/m/Y (d M Y)') : '-' }}
+                            </span>
+                            <x-filament::icon icon="heroicon-o-calendar" class="h-4 w-4 text-[#14634A]" />
+                        </div>
+                        <input
+                            type="date"
+                            wire:model.live="endDate"
+                            onclick="this.showPicker && this.showPicker()"
+                            aria-label="Sampai Tanggal"
+                            class="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                        />
+                    </div>
                 </div>
                 @if ($canFilterStore)
                     <div>
@@ -206,7 +226,7 @@
                         {{ RupiahInput::format($commission['total_commission']) }}
                     </div>
                     <div class="mt-1 text-xs text-[#DFF2E8] tabular-nums">
-                        Dari Grand Total: {{ RupiahInput::format($commission['grand_total']) }}
+                        Dari Total Keseluruhan: {{ RupiahInput::format($commission['grand_total']) }}
                     </div>
                 </div>
             </div>

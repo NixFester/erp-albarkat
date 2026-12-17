@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Filament\Support\BranchScope;
 use App\Models\Invoice;
 use App\Models\User;
 
@@ -9,7 +10,7 @@ class InvoicePolicy
 {
     public function viewAny(User $user): bool
     {
-        return in_array($user->role, ['super_admin', 'admin_toko', 'admin_acc'], true);
+        return in_array($user->role, ['super_admin', 'admin_toko', 'admin_gudang', 'admin_acc'], true);
     }
 
     public function view(User $user, Invoice $invoice): bool
@@ -18,7 +19,7 @@ class InvoicePolicy
             return false;
         }
 
-        if ($user->role === 'super_admin' || $user->store?->is_main) {
+        if (BranchScope::canViewAllStores($user)) {
             return true;
         }
 
@@ -29,7 +30,7 @@ class InvoicePolicy
 
     public function create(User $user): bool
     {
-        return in_array($user->role, ['super_admin', 'admin_toko'], true);
+        return in_array($user->role, ['super_admin', 'admin_toko', 'admin_gudang'], true);
     }
 
     public function update(User $user, Invoice $invoice): bool
@@ -48,11 +49,11 @@ class InvoicePolicy
             return true;
         }
 
-        if ($user->role !== 'admin_toko') {
+        if (! in_array($user->role, ['admin_toko', 'admin_gudang'], true)) {
             return false;
         }
 
-        if ($user->store?->is_main) {
+        if (BranchScope::canViewAllStores($user)) {
             return true;
         }
 
@@ -67,11 +68,11 @@ class InvoicePolicy
             return true;
         }
 
-        if ($user->role !== 'admin_toko') {
+        if (! in_array($user->role, ['admin_toko', 'admin_gudang'], true)) {
             return false;
         }
 
-        if ($user->store?->is_main) {
+        if (BranchScope::canViewAllStores($user)) {
             return true;
         }
 

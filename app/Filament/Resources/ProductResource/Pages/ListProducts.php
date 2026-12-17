@@ -3,7 +3,6 @@
 namespace App\Filament\Resources\ProductResource\Pages;
 
 use App\Filament\Resources\ProductResource;
-use App\Filament\Support\BranchScope;
 use App\Filament\Support\ExcelReportBuilder;
 use App\Filament\Support\QtyFormatter;
 use App\Filament\Support\WordStockReportBuilder;
@@ -25,6 +24,8 @@ use PhpOffice\PhpSpreadsheet\IOFactory;
 
 class ListProducts extends ListRecords
 {
+    protected static ?string $title = 'Master Karpet';
+
     protected static string $resource = ProductResource::class;
 
     protected function getHeaderActions(): array
@@ -33,7 +34,7 @@ class ListProducts extends ListRecords
             CreateAction::make()
                 ->icon('heroicon-o-plus-circle')
                 ->label(' Tambah Karpet')
-                ->visible(fn (): bool => in_array(Auth::user()?->role, ['super_admin', 'admin_gudang'], true)),
+                ->visible(fn (): bool => in_array(Auth::user()?->role, ['super_admin', 'admin_gudang', 'admin_toko'], true)),
 
             Action::make('export_excel')
                 ->label('Export Excel')
@@ -57,7 +58,7 @@ class ListProducts extends ListRecords
 
                     return ExcelReportBuilder::download(
                         $spreadsheet,
-                        'master-karpet-' . now()->format('Y-m-d') . '.xlsx',
+                        'master-karpet-'.now()->format('Y-m-d').'.xlsx',
                     );
                 }),
 
@@ -79,7 +80,7 @@ class ListProducts extends ListRecords
 
                     return WordStockReportBuilder::download(
                         $phpWord,
-                        'stok-barang-' . now()->format('Y-m-d') . '.docx',
+                        'stok-barang-'.now()->format('Y-m-d').'.docx',
                     );
                 }),
 
@@ -87,7 +88,7 @@ class ListProducts extends ListRecords
                 ->label('Import Excel')
                 ->icon('heroicon-o-arrow-up-tray')
                 ->color('gray')
-                ->visible(fn (): bool => in_array(Auth::user()?->role, ['super_admin', 'admin_gudang'], true))
+                ->visible(fn (): bool => in_array(Auth::user()?->role, ['super_admin', 'admin_gudang', 'admin_toko'], true))
                 ->form([
                     FileUpload::make('file')
                         ->label('File Excel / CSV (Kolom: Merk, Varian, Ketebalan, Ukuran, Satuan, Qty, Toko — opsional: Harga Pokok)')
@@ -100,7 +101,7 @@ class ListProducts extends ListRecords
                         ])
                         ->required(),
                     Toggle::make('dry_run')
-                        ->label('Cek Validasi Saja (Dry Run — tidak menyimpan data)')
+                        ->label('Cek Validasi Saja (Tanpa Menyimpan Data)')
                         ->default(false),
                 ])
                 ->action(function (array $data): void {
@@ -213,6 +214,7 @@ class ListProducts extends ListRecords
 
                         if ($merk === '' || $varian === '' || $ukuran === '') {
                             $errors[] = "Baris {$rowNo}: Merk, Varian, dan Ukuran wajib diisi.";
+
                             continue;
                         }
 
@@ -233,6 +235,7 @@ class ListProducts extends ListRecords
                             $matchedStore = $storeByKey[$norm($toko)] ?? null;
                             if (! $matchedStore) {
                                 $errors[] = "Baris {$rowNo}: Toko \"{$toko}\" tidak ditemukan.";
+
                                 continue;
                             }
                             $storeId = $matchedStore->id;
@@ -244,7 +247,7 @@ class ListProducts extends ListRecords
                     if (! empty($errors)) {
                         Notification::make()
                             ->danger()
-                            ->title('Validasi Import Gagal (' . count($errors) . ' baris)')
+                            ->title('Validasi Import Gagal ('.count($errors).' baris)')
                             ->body(implode(' | ', array_slice($errors, 0, 5)))
                             ->persistent()
                             ->send();
@@ -255,8 +258,8 @@ class ListProducts extends ListRecords
                     if ($dryRun) {
                         Notification::make()
                             ->info()
-                            ->title('Cek Validasi Berhasil (Dry Run)')
-                            ->body(count($parsed) . ' baris valid dan siap diimport.')
+                            ->title('Cek Validasi Berhasil (Tanpa Menyimpan Data)')
+                            ->body(count($parsed).' baris valid dan siap diimport.')
                             ->send();
 
                         return;
@@ -366,6 +369,7 @@ class ListProducts extends ListRecords
                             '-',
                             0,
                         ];
+
                         continue;
                     }
 

@@ -19,7 +19,7 @@ class AnnouncementResource extends Resource
 {
     protected static ?string $model = Announcement::class;
 
-    protected static string | UnitEnum | null $navigationGroup = 'Administrasi';
+    protected static string|UnitEnum|null $navigationGroup = 'Administrasi';
 
     protected static ?string $navigationLabel = 'Pengumuman';
 
@@ -27,7 +27,7 @@ class AnnouncementResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Pengumuman';
 
-    protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-megaphone';
+    protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-megaphone';
 
     protected static ?int $navigationSort = 3;
 

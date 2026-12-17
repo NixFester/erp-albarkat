@@ -10,6 +10,8 @@ use Illuminate\Database\Eloquent\Builder;
 
 class ListProductTransfers extends ListRecords
 {
+    protected static ?string $title = 'Transfer & Stok';
+
     protected static string $resource = ProductTransferResource::class;
 
     protected function getHeaderActions(): array

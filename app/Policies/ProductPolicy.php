@@ -19,12 +19,12 @@ class ProductPolicy
 
     public function create(User $user): bool
     {
-        return in_array($user->role, ['super_admin', 'admin_gudang'], true);
+        return in_array($user->role, ['super_admin', 'admin_gudang', 'admin_toko'], true);
     }
 
     public function update(User $user, Product $product): bool
     {
-        return in_array($user->role, ['super_admin', 'admin_gudang'], true);
+        return in_array($user->role, ['super_admin', 'admin_gudang', 'admin_toko'], true);
     }
 
     public function delete(User $user, Product $product): bool

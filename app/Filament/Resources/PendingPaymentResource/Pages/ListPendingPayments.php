@@ -13,6 +13,8 @@ use Illuminate\Support\Facades\Auth;
 
 class ListPendingPayments extends ListRecords
 {
+    protected static ?string $title = 'Utang';
+
     protected static string $resource = PendingPaymentResource::class;
 
     protected function getHeaderActions(): array
@@ -78,7 +80,7 @@ class ListPendingPayments extends ListRecords
 
                     return ExcelReportBuilder::download(
                         $spreadsheet,
-                        'daftar-utang-supplier-' . now()->format('Y-m-d') . '.xlsx',
+                        'daftar-utang-supplier-'.now()->format('Y-m-d').'.xlsx',
                     );
                 }),
         ];

@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Filament\Support\BranchScope;
 use App\Models\Expense;
 use App\Models\User;
 
@@ -9,7 +10,7 @@ class ExpensePolicy
 {
     public function viewAny(User $user): bool
     {
-        return in_array($user->role, ['super_admin', 'admin_toko', 'admin_acc'], true);
+        return in_array($user->role, ['super_admin', 'admin_toko', 'admin_gudang', 'admin_acc'], true);
     }
 
     public function view(User $user, Expense $expense): bool
@@ -18,7 +19,7 @@ class ExpensePolicy
             return false;
         }
 
-        if ($user->role === 'super_admin' || $user->store?->is_main) {
+        if (BranchScope::canViewAllStores($user)) {
             return true;
         }
 
@@ -27,7 +28,7 @@ class ExpensePolicy
 
     public function create(User $user): bool
     {
-        return in_array($user->role, ['super_admin', 'admin_toko', 'admin_acc'], true);
+        return in_array($user->role, ['super_admin', 'admin_toko', 'admin_gudang', 'admin_acc'], true);
     }
 
     public function update(User $user, Expense $expense): bool

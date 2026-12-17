@@ -114,11 +114,11 @@ class ViewProductTransfer extends ViewRecord
                     'window.albarkatPrintOrFallback(%s, %s, %s)',
                     Js::from(URL::temporarySignedRoute('gudang.surat-jalan.print', now()->addDays(365), ['id' => $this->record->id])),
                     Js::from(URL::temporarySignedRoute('gudang.surat-jalan.pdf', now()->addDays(365), ['id' => $this->record->id, 'inline' => 1])),
-                    Js::from('Surat Jalan ' . ($this->record->transnumber ?: '#' . $this->record->id)),
+                    Js::from('Surat Jalan '.($this->record->transnumber ?: '#'.$this->record->id)),
                 )),
 
             Action::make('download_pdf')
-                ->label('Download PDF')
+                ->label('Unduh PDF')
                 ->icon('heroicon-o-arrow-down-tray')
                 ->color('info')
                 ->visible(fn (): bool => $this->record->type === 'out')
@@ -126,7 +126,7 @@ class ViewProductTransfer extends ViewRecord
                 ->openUrlInNewTab(),
 
             Action::make('share_pdf_whatsapp')
-                ->label('Share PDF (WhatsApp)')
+                ->label('Bagikan PDF (WhatsApp)')
                 ->icon('heroicon-o-share')
                 ->color('success')
                 ->visible(fn (): bool => $this->record->type === 'out')
@@ -146,19 +146,19 @@ class ViewProductTransfer extends ViewRecord
                     $phone = preg_replace('/[^0-9]/', '', (string) ($this->record->customer_phone ?? ''));
                     if ($phone !== '') {
                         if (str_starts_with($phone, '0')) {
-                            $phone = '62' . substr($phone, 1);
+                            $phone = '62'.substr($phone, 1);
                         }
 
-                        return 'https://wa.me/' . $phone . '?text=' . urlencode($message);
+                        return 'https://wa.me/'.$phone.'?text='.urlencode($message);
                     }
 
-                    return 'https://wa.me/?text=' . urlencode($message);
+                    return 'https://wa.me/?text='.urlencode($message);
                 })
                 ->openUrlInNewTab(),
 
             EditAction::make()
                 ->icon('heroicon-o-pencil-square')
-                ->label('Edit Info Masuk')
+                ->label('Ubah Info Masuk')
                 ->visible(fn (): bool => $this->record->type === 'in' && Gate::allows('update', $this->record)),
 
             DeleteAction::make()

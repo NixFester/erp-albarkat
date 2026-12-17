@@ -3,7 +3,6 @@
 namespace App\Filament\Resources\InvoiceResource\Pages;
 
 use App\Filament\Resources\InvoiceResource;
-use App\Filament\Resources\ProductResource;
 use App\Filament\Support\BranchScope;
 use App\Filament\Support\ExcelReportBuilder;
 use App\Filament\Support\SalesReportExcelBuilder;
@@ -15,6 +14,8 @@ use Illuminate\Support\Facades\Auth;
 
 class ListInvoices extends ListRecords
 {
+    protected static ?string $title = 'Daftar Invoice';
+
     protected static string $resource = InvoiceResource::class;
 
     protected function getHeaderActions(): array
@@ -106,11 +107,11 @@ class ListInvoices extends ListRecords
 
                     return ExcelReportBuilder::download(
                         $spreadsheet,
-                        'daftar-invoice-' . now()->format('Y-m-d') . '.xlsx',
+                        'daftar-invoice-'.now()->format('Y-m-d').'.xlsx',
                     );
                 }),
             Action::make('export_sales_report')
-                ->label('Export Sales Report (5% / 10%)')
+                ->label('Export Laporan Penjualan (5% / 10%)')
                 ->icon('heroicon-o-document-chart-bar')
                 ->color('success')
                 ->action(function () {
@@ -140,7 +141,7 @@ class ListInvoices extends ListRecords
 
                     return SalesReportExcelBuilder::download(
                         $spreadsheet,
-                        'sales-report-detail-' . now()->format('Y-m-d') . '.xlsx',
+                        'sales-report-detail-'.now()->format('Y-m-d').'.xlsx',
                     );
                 }),
         ];

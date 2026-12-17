@@ -3,12 +3,15 @@
 namespace App\Filament\Pages\Auth;
 
 use App\Models\User;
+use Filament\Actions\Action;
 use Filament\Auth\Pages\Login as BaseLogin;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Schema;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 use SensitiveParameter;
 
@@ -17,6 +20,12 @@ class Login extends BaseLogin
     protected static string $layout = 'filament-panels::components.layout.base';
 
     protected string $view = 'filament.pages.auth.login';
+
+    public function boot(): void
+    {
+        app()->setLocale('id');
+        Carbon::setLocale('id');
+    }
 
     public function form(Schema $schema): Schema
     {
@@ -54,10 +63,11 @@ class Login extends BaseLogin
     protected function getRememberFormComponent(): Component
     {
         return Checkbox::make('remember')
-            ->label('Ingat saya');
+            ->label('Ingat saya (Tetap masuk di perangkat ini)')
+            ->default(true);
     }
 
-    protected function getAuthenticateFormAction(): \Filament\Actions\Action
+    protected function getAuthenticateFormAction(): Action
     {
         return parent::getAuthenticateFormAction()
             ->icon('heroicon-o-arrow-right-end-on-rectangle')
@@ -76,7 +86,7 @@ class Login extends BaseLogin
         ];
     }
 
-    protected function isUserAllowedToAccessPanel(\Illuminate\Contracts\Auth\Authenticatable $user): bool
+    protected function isUserAllowedToAccessPanel(Authenticatable $user): bool
     {
         if ($user instanceof User && ! ($user->is_active ?? true)) {
             throw ValidationException::withMessages([
@@ -94,12 +104,12 @@ class Login extends BaseLogin
         ]);
     }
 
-    public function getTitle(): string | Htmlable
+    public function getTitle(): string|Htmlable
     {
         return 'Masuk — Al-Barkat ERP';
     }
 
-    public function getHeading(): string | Htmlable | null
+    public function getHeading(): string|Htmlable|null
     {
         return 'Masuk ke Al-Barkat ERP';
     }

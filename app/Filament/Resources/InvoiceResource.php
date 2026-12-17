@@ -13,6 +13,7 @@ use App\Models\ProductVariantSize;
 use App\Models\Store;
 use BackedEnum;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -20,7 +21,6 @@ use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Infolists\Components\ViewEntry;
 use Filament\Resources\Resource;
-use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
@@ -38,7 +38,7 @@ class InvoiceResource extends Resource
 {
     protected static ?string $model = Invoice::class;
 
-    protected static string | UnitEnum | null $navigationGroup = 'Penjualan';
+    protected static string|UnitEnum|null $navigationGroup = 'Penjualan';
 
     protected static ?string $navigationLabel = 'Daftar Invoice';
 
@@ -46,7 +46,7 @@ class InvoiceResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Daftar Invoice';
 
-    protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-document-text';
+    protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-document-text';
 
     protected static ?int $navigationSort = 1;
 
@@ -132,20 +132,16 @@ class InvoiceResource extends Resource
                                     ->options(fn (Get $get): array => static::availableStockOptions((int) ($get('../../from_store_id') ?: BranchScope::defaultStoreId())))
                                     ->live()
                                     ->afterStateUpdated(function (?string $state, Set $set): void {
+                                        $set('price', null);
+
                                         if (! $state) {
-                                            $set('price', null);
                                             $set('unit', 'Pcs');
 
                                             return;
                                         }
 
                                         $size = ProductVariantSize::find($state);
-                                        if ($size) {
-                                            $set('unit', QtyFormatter::normalizeUnit($size->unit));
-                                            $set('price', ($size->price !== null && (float) $size->price > 0)
-                                                ? number_format((float) $size->price, 0, ',', '.')
-                                                : null);
-                                        }
+                                        $set('unit', QtyFormatter::normalizeUnit($size?->unit));
                                     }),
                                 TextInput::make('qty')
                                     ->label('Jumlah')
@@ -161,10 +157,11 @@ class InvoiceResource extends Resource
                                     ->default('Pcs')
                                     ->required(),
                                 RupiahInput::make('price', 'Harga Satuan')
+                                    ->placeholder('Masukkan harga jual manual')
                                     ->required()
                                     ->live(onBlur: true),
                                 TextEntry::make('line_subtotal')
-                                    ->label('Subtotal')
+                                    ->label('Subtotal Harga')
                                     ->state(function (Get $get): string {
                                         $qty = QtyFormatter::parse($get('qty'));
                                         $price = static::parseRupiah($get('price'));
@@ -185,7 +182,13 @@ class InvoiceResource extends Resource
                         Select::make('payment_method_id')
                             ->label('Metode Pembayaran')
                             ->options(fn () => PaymentMethod::where('is_active', true)->orderBy('name')->pluck('name', 'id'))
-                            ->searchable(),
+                            ->searchable()
+                            ->live()
+                            ->afterStateUpdated(function (?string $state, Set $set): void {
+                                if (! PaymentMethod::isNonCashId($state)) {
+                                    $set('payment_attachment_path', null);
+                                }
+                            }),
                         RupiahInput::make('initial_payment', 'Jumlah Bayar Awal')
                             ->default(0),
                         TextInput::make('payment_reference')
@@ -194,6 +197,15 @@ class InvoiceResource extends Resource
                         TextInput::make('payment_notes')
                             ->label('Catatan Pembayaran')
                             ->maxLength(255),
+                        FileUpload::make('payment_attachment_path')
+                            ->label('Foto Bukti Pembayaran (Opsional)')
+                            ->helperText('Unggah foto bukti transfer / QRIS / kartu (opsional, bisa dikosongkan).')
+                            ->disk('public')
+                            ->visibility('public')
+                            ->directory('finance/invoice-payments')
+                            ->image()
+                            ->maxSize(4096)
+                            ->visible(fn (Get $get): bool => PaymentMethod::isNonCashId($get('payment_method_id'))),
                     ]),
             ]);
     }
@@ -295,8 +307,8 @@ class InvoiceResource extends Resource
                     ->label('Tagihan')
                     ->state(fn (Invoice $record): string => RupiahInput::format($record->total_amount))
                     ->description(fn (Invoice $record): string => (! $record->is_cancelled && $record->balance_due > 0)
-                        ? 'Sisa: ' . RupiahInput::format($record->balance_due)
-                        : 'Dibayar: ' . RupiahInput::format($record->paid_amount))
+                        ? 'Sisa: '.RupiahInput::format($record->balance_due)
+                        : 'Dibayar: '.RupiahInput::format($record->paid_amount))
                     ->weight('bold')
                     ->sortable(),
                 TextColumn::make('payment_status')
@@ -462,6 +474,20 @@ class InvoiceResource extends Resource
     public static function parseRupiah(mixed $value): float
     {
         return RupiahInput::parse($value);
+    }
+
+    /**
+     * Normalize a Filament FileUpload state (string or single-element array) into a clean storage path.
+     */
+    public static function normalizeUploadedPath(mixed $raw): ?string
+    {
+        if (is_array($raw)) {
+            $raw = reset($raw) ?: null;
+        }
+
+        $trimmed = trim((string) $raw);
+
+        return $trimmed !== '' ? $trimmed : null;
     }
 
     /**

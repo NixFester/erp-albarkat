@@ -8,6 +8,8 @@ use Filament\Resources\Pages\ListRecords;
 
 class ListAnnouncements extends ListRecords
 {
+    protected static ?string $title = 'Pengumuman';
+
     protected static string $resource = AnnouncementResource::class;
 
     protected function getHeaderActions(): array

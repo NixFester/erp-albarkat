@@ -18,6 +18,7 @@ class InvoicePayment extends Model
         'amount',
         'reference_number',
         'notes',
+        'attachment_path',
         'user_id',
         'is_stored',
         'stored_by',
@@ -43,12 +44,9 @@ class InvoicePayment extends Model
         static::saving(function ($payment) {
             $methodId = $payment->payment_method_id;
             if ($methodId) {
-                $paymentMethod = \App\Models\PaymentMethod::find($methodId);
-                if ($paymentMethod) {
-                    $methodName = strtolower($paymentMethod->name);
-                    if ($methodName !== 'cash' && !str_contains($methodName, 'tunai')) {
-                        $payment->is_stored = true;
-                    }
+                $paymentMethod = PaymentMethod::find($methodId);
+                if ($paymentMethod && ! $paymentMethod->isCash()) {
+                    $payment->is_stored = true;
                 }
             }
         });

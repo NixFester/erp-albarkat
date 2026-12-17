@@ -26,7 +26,7 @@ class CashTransferResource extends Resource
 {
     protected static ?string $model = CashTransfer::class;
 
-    protected static string | UnitEnum | null $navigationGroup = 'Keuangan';
+    protected static string|UnitEnum|null $navigationGroup = 'Keuangan';
 
     protected static ?string $navigationLabel = 'Kirim Cash Cabang';
 
@@ -34,7 +34,7 @@ class CashTransferResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Kirim Cash Cabang';
 
-    protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-arrows-right-left';
+    protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-arrows-right-left';
 
     protected static ?int $navigationSort = 2;
 
@@ -147,11 +147,11 @@ class CashTransferResource extends Resource
                         TextEntry::make('confirmedBy.name')
                             ->label('Dikonfirmasi Diterima Oleh')
                             ->visible(fn (CashTransfer $record): bool => filled($record->confirmed_by))
-                            ->state(fn (CashTransfer $record): string => trim(($record->confirmedBy?->name ?: '-') . ($record->confirmed_at ? ' (' . $record->confirmed_at->format('d/m/Y H:i') . ')' : ''))),
+                            ->state(fn (CashTransfer $record): string => trim(($record->confirmedBy?->name ?: '-').($record->confirmed_at ? ' ('.$record->confirmed_at->format('d/m/Y H:i').')' : ''))),
                         TextEntry::make('cancelledBy.name')
                             ->label('Dibatalkan Oleh')
                             ->visible(fn (CashTransfer $record): bool => filled($record->cancelled_by))
-                            ->state(fn (CashTransfer $record): string => trim(($record->cancelledBy?->name ?: '-') . ($record->cancelled_at ? ' (' . $record->cancelled_at->format('d/m/Y H:i') . ')' : ''))),
+                            ->state(fn (CashTransfer $record): string => trim(($record->cancelledBy?->name ?: '-').($record->cancelled_at ? ' ('.$record->cancelled_at->format('d/m/Y H:i').')' : ''))),
                     ]),
             ]);
     }
@@ -173,7 +173,7 @@ class CashTransferResource extends Resource
                 TextColumn::make('route_label')
                     ->label('Rute Pengiriman')
                     ->icon('heroicon-o-building-storefront')
-                    ->state(fn (CashTransfer $record): string => ($record->fromStore?->name ?? '-') . ' → ' . ($record->toStore?->name ?? '-'))
+                    ->state(fn (CashTransfer $record): string => ($record->fromStore?->name ?? '-').' → '.($record->toStore?->name ?? '-'))
                     ->description(fn (CashTransfer $record): ?string => $record->notes ?: null)
                     ->searchable(query: function (Builder $query, string $search): Builder {
                         return $query->where(function (Builder $q) use ($search) {

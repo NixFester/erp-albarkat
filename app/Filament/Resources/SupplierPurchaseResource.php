@@ -38,7 +38,7 @@ class SupplierPurchaseResource extends Resource
 
     protected static ?string $slug = 'pembelian-barang';
 
-    protected static string | UnitEnum | null $navigationGroup = 'Gudang';
+    protected static string|UnitEnum|null $navigationGroup = 'Gudang';
 
     protected static ?string $navigationLabel = 'Beli dari Supplier';
 
@@ -46,7 +46,7 @@ class SupplierPurchaseResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Beli dari Supplier';
 
-    protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-shopping-cart';
+    protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-shopping-cart';
 
     protected static ?int $navigationSort = 3;
 
@@ -96,8 +96,7 @@ class SupplierPurchaseResource extends Resource
         }
 
         if ($user->role === 'admin_gudang') {
-            return (bool) $user->store?->is_main
-                || ($user->store_id !== null && (int) $user->store_id === (int) $record->to_store_id);
+            return $user->store_id !== null && (int) $user->store_id === (int) $record->to_store_id;
         }
 
         if ($user->role === 'admin_toko') {
@@ -122,8 +121,7 @@ class SupplierPurchaseResource extends Resource
             return false;
         }
 
-        return (bool) $user->store?->is_main
-            || ($user->store_id !== null && (int) $user->store_id === (int) $record->to_store_id);
+        return $user->store_id !== null && (int) $user->store_id === (int) $record->to_store_id;
     }
 
     public static function getEloquentQuery(): Builder
@@ -446,7 +444,7 @@ class SupplierPurchaseResource extends Resource
                     ->label('Total Qty')
                     ->icon('heroicon-o-cube')
                     ->state(fn (ProductTransfer $record): string => QtyFormatter::summarizeUnits($record->items))
-                    ->description(fn (ProductTransfer $record): string => 'Oleh: ' . ($record->user?->name ?? '-')),
+                    ->description(fn (ProductTransfer $record): string => 'Oleh: '.($record->user?->name ?? '-')),
             ])
             ->filters([
                 SelectFilter::make('to_store_id')
@@ -499,7 +497,7 @@ class SupplierPurchaseResource extends Resource
     public static function formattedPurchaseTotal(ProductTransfer $record): ?string
     {
         if ($record->payment_status === 'unpaid' && $record->pendingPayment && (float) $record->pendingPayment->amount > 0) {
-            return 'Sisa Utang: ' . RupiahInput::format($record->pendingPayment->amount);
+            return 'Sisa Utang: '.RupiahInput::format($record->pendingPayment->amount);
         }
 
         $paidTotal = (float) $record->payments->sum(fn ($p) => (float) ($p->amount ?? 0));

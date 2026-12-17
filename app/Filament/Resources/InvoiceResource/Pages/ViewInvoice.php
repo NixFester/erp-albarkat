@@ -4,16 +4,18 @@ namespace App\Filament\Resources\InvoiceResource\Pages;
 
 use App\Filament\Resources\InvoiceResource;
 use App\Filament\Support\RupiahInput;
-use App\Models\Invoice;
 use App\Models\InvoicePayment;
 use App\Models\PaymentMethod;
 use App\Services\FraudNotifier;
 use App\Services\InventoryService;
 use Filament\Actions\Action;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -40,7 +42,13 @@ class ViewInvoice extends ViewRecord
                     Select::make('payment_method_id')
                         ->label('Metode Pembayaran')
                         ->options(fn () => PaymentMethod::where('is_active', true)->orderBy('name')->pluck('name', 'id'))
-                        ->required(),
+                        ->required()
+                        ->live()
+                        ->afterStateUpdated(function (?string $state, Set $set): void {
+                            if (! PaymentMethod::isNonCashId($state)) {
+                                $set('attachment_path', null);
+                            }
+                        }),
                     RupiahInput::make('amount', 'Jumlah Pembayaran')
                         ->default(fn () => max(0, (float) $this->record->balance_due))
                         ->required(),
@@ -50,6 +58,15 @@ class ViewInvoice extends ViewRecord
                     TextInput::make('notes')
                         ->label('Catatan')
                         ->maxLength(255),
+                    FileUpload::make('attachment_path')
+                        ->label('Foto Bukti Pembayaran (Opsional)')
+                        ->helperText('Unggah foto bukti transfer / QRIS / kartu (opsional, bisa dikosongkan).')
+                        ->disk('public')
+                        ->visibility('public')
+                        ->directory('finance/invoice-payments')
+                        ->image()
+                        ->maxSize(4096)
+                        ->visible(fn (Get $get): bool => PaymentMethod::isNonCashId($get('payment_method_id'))),
                 ])
                 ->action(function (array $data): void {
                     $amount = InvoiceResource::parseRupiah($data['amount'] ?? 0);
@@ -68,19 +85,25 @@ class ViewInvoice extends ViewRecord
                         Notification::make()
                             ->danger()
                             ->title('Pembayaran melebihi sisa tagihan')
-                            ->body('Sisa tagihan saat ini: ' . RupiahInput::format($remaining))
+                            ->body('Sisa tagihan saat ini: '.RupiahInput::format($remaining))
                             ->send();
 
                         return;
                     }
 
-                    DB::transaction(function () use ($data, $amount): void {
+                    $paymentMethodId = (int) $data['payment_method_id'];
+                    $attachmentPath = PaymentMethod::isNonCashId($paymentMethodId)
+                        ? InvoiceResource::normalizeUploadedPath($data['attachment_path'] ?? null)
+                        : null;
+
+                    DB::transaction(function () use ($data, $amount, $paymentMethodId, $attachmentPath): void {
                         InvoicePayment::create([
                             'invoice_id' => $this->record->id,
-                            'payment_method_id' => (int) $data['payment_method_id'],
+                            'payment_method_id' => $paymentMethodId,
                             'amount' => $amount,
                             'reference_number' => $data['reference_number'] ?? null,
                             'notes' => $data['notes'] ?? null,
+                            'attachment_path' => $attachmentPath,
                             'user_id' => Auth::id(),
                         ]);
 
@@ -104,11 +127,11 @@ class ViewInvoice extends ViewRecord
                     'window.albarkatPrintOrFallback(%s, %s, %s)',
                     Js::from(URL::temporarySignedRoute('sales.print', now()->addDays(365), ['id' => $this->record->id])),
                     Js::from(URL::temporarySignedRoute('sales.pdf', now()->addDays(365), ['id' => $this->record->id, 'inline' => 1])),
-                    Js::from('Invoice #' . $this->record->invoice_number),
+                    Js::from('Invoice #'.$this->record->invoice_number),
                 )),
 
             Action::make('download_pdf')
-                ->label('Download PDF')
+                ->label('Unduh PDF')
                 ->icon('heroicon-o-arrow-down-tray')
                 ->color('info')
                 ->url(fn (): string => URL::temporarySignedRoute('sales.pdf', now()->addDays(365), ['id' => $this->record->id]))
@@ -122,7 +145,7 @@ class ViewInvoice extends ViewRecord
                 ->url(function (): string {
                     $phone = preg_replace('/[^0-9]/', '', (string) $this->record->customer_phone);
                     if (str_starts_with($phone, '0')) {
-                        $phone = '62' . substr($phone, 1);
+                        $phone = '62'.substr($phone, 1);
                     }
                     $printUrl = URL::temporarySignedRoute('sales.print', now()->addDays(365), ['id' => $this->record->id]);
                     $pdfUrl = URL::temporarySignedRoute('sales.pdf', now()->addDays(365), ['id' => $this->record->id]);
@@ -135,7 +158,7 @@ class ViewInvoice extends ViewRecord
                         $pdfUrl,
                     );
 
-                    return 'https://wa.me/' . $phone . '?text=' . urlencode($message);
+                    return 'https://wa.me/'.$phone.'?text='.urlencode($message);
                 })
                 ->openUrlInNewTab(),
 

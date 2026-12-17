@@ -5,8 +5,6 @@ namespace App\Filament\Resources;
 use App\Filament\Resources\ProductTransferResource\Pages;
 use App\Filament\Support\BranchScope;
 use App\Filament\Support\QtyFormatter;
-use App\Filament\Support\RupiahInput;
-use App\Models\Inventory;
 use App\Models\ProductTransfer;
 use App\Models\ProductVariantSize;
 use App\Models\Store;
@@ -34,7 +32,7 @@ class ProductTransferResource extends Resource
 {
     protected static ?string $model = ProductTransfer::class;
 
-    protected static string | UnitEnum | null $navigationGroup = 'Gudang';
+    protected static string|UnitEnum|null $navigationGroup = 'Gudang';
 
     protected static ?string $navigationLabel = 'Transfer & Stok';
 
@@ -42,7 +40,7 @@ class ProductTransferResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Transfer & Stok';
 
-    protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-arrows-right-left';
+    protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-arrows-right-left';
 
     protected static ?int $navigationSort = 2;
 
@@ -225,6 +223,7 @@ class ProductTransferResource extends Resource
                             ->state(function (ProductTransfer $record): string {
                                 if ($record->type === 'in') {
                                     $store = $record->toStore?->name ?? '-';
+
                                     return $record->supplier_name ? "{$record->supplier_name} → {$store}" : $store;
                                 }
 
@@ -240,16 +239,16 @@ class ProductTransferResource extends Resource
                         TextEntry::make('confirmedBy.name')
                             ->label('Dikonfirmasi Oleh')
                             ->visible(fn (ProductTransfer $record): bool => filled($record->confirmed_by))
-                            ->state(fn (ProductTransfer $record): string => trim(($record->confirmedBy?->name ?: '-') . ($record->confirmed_at ? ' (' . $record->confirmed_at->format('d/m/Y H:i') . ')' : ''))),
+                            ->state(fn (ProductTransfer $record): string => trim(($record->confirmedBy?->name ?: '-').($record->confirmed_at ? ' ('.$record->confirmed_at->format('d/m/Y H:i').')' : ''))),
                         TextEntry::make('cancelledBy.name')
                             ->label('Dibatalkan Oleh')
                             ->visible(fn (ProductTransfer $record): bool => filled($record->cancelled_by))
-                            ->state(fn (ProductTransfer $record): string => trim(($record->cancelledBy?->name ?: '-') . ($record->cancelled_at ? ' (' . $record->cancelled_at->format('d/m/Y H:i') . ')' : ''))),
+                            ->state(fn (ProductTransfer $record): string => trim(($record->cancelledBy?->name ?: '-').($record->cancelled_at ? ' ('.$record->cancelled_at->format('d/m/Y H:i').')' : ''))),
                         TextEntry::make('customer_address')
                             ->label('Alamat / Info Pelanggan')
                             ->columnSpanFull()
                             ->visible(fn (ProductTransfer $record): bool => $record->destination_type === 'customer')
-                            ->state(fn (ProductTransfer $record): string => trim(($record->customer_phone ? $record->customer_phone . ' — ' : '') . ($record->customer_address ?: '-')) ?: '-'),
+                            ->state(fn (ProductTransfer $record): string => trim(($record->customer_phone ? $record->customer_phone.' — ' : '').($record->customer_address ?: '-')) ?: '-'),
                     ]),
 
                 Section::make('Detail Barang & Catatan Pembayaran')
@@ -319,7 +318,7 @@ class ProductTransferResource extends Resource
                     ->label('Total Qty')
                     ->icon('heroicon-o-cube')
                     ->state(fn (ProductTransfer $record): string => QtyFormatter::summarizeUnits($record->items))
-                    ->description(fn (ProductTransfer $record): string => 'Oleh: ' . ($record->user?->name ?? '-')),
+                    ->description(fn (ProductTransfer $record): string => 'Oleh: '.($record->user?->name ?? '-')),
             ]);
     }
 

@@ -30,7 +30,7 @@ class ExpenseResource extends Resource
 {
     protected static ?string $model = Expense::class;
 
-    protected static string | UnitEnum | null $navigationGroup = 'Keuangan';
+    protected static string|UnitEnum|null $navigationGroup = 'Keuangan';
 
     protected static ?string $navigationLabel = 'Uang Keluar';
 
@@ -38,7 +38,7 @@ class ExpenseResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Uang Keluar (Pengeluaran)';
 
-    protected static string | BackedEnum | null $navigationIcon = 'heroicon-o-arrow-up-circle';
+    protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-arrow-up-circle';
 
     protected static ?int $navigationSort = 3;
 

@@ -8,6 +8,8 @@ use Filament\Resources\Pages\ListRecords;
 
 class ListStores extends ListRecords
 {
+    protected static ?string $title = 'Cabang';
+
     protected static string $resource = StoreResource::class;
 
     protected function getHeaderActions(): array

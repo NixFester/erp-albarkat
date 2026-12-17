@@ -48,9 +48,9 @@
                                     </span>
                                 @endif
                                 @php
-                                    $unitCost = $item->cost_price ?? $item->productVariantSize?->cost_price;
+                                    $unitCost = \App\Filament\Support\SalesReportExcelBuilder::resolveUnitCost($item);
                                 @endphp
-                                @if ($canViewCostPrice && $unitCost !== null)
+                                @if ($canViewCostPrice && $unitCost > 0)
                                     <span class="block text-xs text-sky-800">
                                         Modal: {{ RupiahInput::format($unitCost) }}
                                     </span>
@@ -97,6 +97,19 @@
                                 <span class="block">{{ $payment->reference_number ?: '-' }}</span>
                                 @if ($payment->notes)
                                     <span class="block text-xs text-[#64746C]">{{ $payment->notes }}</span>
+                                @endif
+                                @if (filled($payment->attachment_path))
+                                    @php
+                                        $proofUrl = \App\Filament\Support\BranchScope::attachmentUrl($payment->attachment_path);
+                                    @endphp
+                                    @if ($proofUrl)
+                                        <div class="mt-2">
+                                            <a href="{{ $proofUrl }}" target="_blank" rel="noopener noreferrer" class="inline-flex flex-col items-start gap-1 text-xs font-semibold text-[#0E4A36] underline hover:text-[#14634A]">
+                                                <img src="{{ $proofUrl }}" alt="Bukti Pembayaran" class="h-20 w-auto rounded-lg border border-[#D4DDD7] object-cover shadow-xs" />
+                                                <span>Lihat Bukti Pembayaran</span>
+                                            </a>
+                                        </div>
+                                    @endif
                                 @endif
                             </td>
                             <td class="px-4 py-3">

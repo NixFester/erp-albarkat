@@ -15,6 +15,8 @@ use Illuminate\Support\Facades\Auth;
 
 class ListCashTransfers extends ListRecords
 {
+    protected static ?string $title = 'Kirim Cash Cabang';
+
     protected static string $resource = CashTransferResource::class;
 
     protected function getHeaderActions(): array
@@ -88,7 +90,7 @@ class ListCashTransfers extends ListRecords
 
                     return ExcelReportBuilder::download(
                         $spreadsheet,
-                        'kirim-cash-cabang-' . now()->format('Y-m-d') . '.xlsx',
+                        'kirim-cash-cabang-'.now()->format('Y-m-d').'.xlsx',
                     );
                 }),
         ];

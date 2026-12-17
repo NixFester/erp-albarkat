@@ -8,6 +8,8 @@ use Filament\Resources\Pages\ListRecords;
 
 class ListSupplierPurchases extends ListRecords
 {
+    protected static ?string $title = 'Beli dari Supplier';
+
     protected static string $resource = SupplierPurchaseResource::class;
 
     protected function getHeaderActions(): array
