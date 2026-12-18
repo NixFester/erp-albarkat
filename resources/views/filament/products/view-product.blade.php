@@ -50,17 +50,26 @@
                                 </div>
                                 <div class="space-y-2">
                                     @forelse ($variant['sizes'] as $size)
-                                        <div class="flex items-center justify-between rounded-lg border border-[#D4DDD7] bg-gradient-to-r from-[#F4F8F5] to-[#FBF8F0] px-3 py-2 text-sm">
-                                            <div class="flex flex-wrap items-center gap-2">
-                                                <span class="font-semibold text-[#0F241C]">{{ $size['size'] }}</span>
-                                                <span class="rounded bg-[#EAF3EE] px-1.5 py-0.5 text-[11px] font-semibold text-[#0E4A36]">{{ $size['unit'] }}</span>
+                                        <div class="flex items-start justify-between gap-2 rounded-lg border border-[#D4DDD7] bg-gradient-to-r from-[#F4F8F5] to-[#FBF8F0] px-3 py-2 text-sm">
+                                            <div class="flex flex-col gap-1.5">
+                                                <div class="flex flex-wrap items-center gap-2">
+                                                    <span class="font-semibold text-[#0F241C]">{{ $size['size'] }}</span>
+                                                    <span class="rounded bg-[#EAF3EE] px-1.5 py-0.5 text-[11px] font-semibold text-[#0E4A36]">{{ $size['unit'] }}</span>
+                                                </div>
+                                                @if (($size['original_price'] ?? null) !== null)
+                                                    <span class="inline-flex w-fit items-center gap-1 rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800 border border-amber-200 tabular-nums">
+                                                        <x-filament::icon icon="heroicon-m-tag" class="h-3 w-3 text-amber-700" />
+                                                        Harga Original: {{ RupiahInput::format($size['original_price']) }}
+                                                    </span>
+                                                @endif
                                                 @if ($canViewCostPrice && ($size['cost_price'] ?? null) !== null)
-                                                    <span class="inline-flex items-center rounded bg-sky-50 px-1.5 py-0.5 text-[11px] font-semibold text-sky-800 border border-sky-200 tabular-nums">
-                                                        Modal: {{ RupiahInput::format($size['cost_price']) }}
+                                                    <span class="inline-flex w-fit items-center gap-1 rounded bg-sky-50 px-1.5 py-0.5 text-[11px] font-semibold text-sky-800 border border-sky-200 tabular-nums">
+                                                        <x-filament::icon icon="heroicon-m-banknotes" class="h-3 w-3 text-sky-700" />
+                                                        Harga Pokok / Modal: {{ RupiahInput::format($size['cost_price']) }}
                                                     </span>
                                                 @endif
                                             </div>
-                                            <span class="rounded-md px-2 py-0.5 text-xs font-bold tabular-nums {{ $size['qty'] > 0 ? 'bg-[#0E4A36]/12 text-[#0E4A36]' : 'bg-stone-200 text-stone-700' }}">
+                                            <span class="shrink-0 rounded-md px-2 py-0.5 text-xs font-bold tabular-nums {{ $size['qty'] > 0 ? 'bg-[#0E4A36]/12 text-[#0E4A36]' : 'bg-stone-200 text-stone-700' }}">
                                                 Stok: {{ QtyFormatter::format($size['qty']) }} {{ $size['unit'] }}
                                             </span>
                                         </div>

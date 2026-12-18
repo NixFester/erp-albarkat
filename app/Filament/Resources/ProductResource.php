@@ -7,6 +7,7 @@ use App\Filament\Support\BranchScope;
 use App\Filament\Support\QtyFormatter;
 use App\Filament\Support\RupiahInput;
 use App\Models\Product;
+use App\Models\ProductVariantSize;
 use App\Models\User;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -23,6 +24,7 @@ use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
 use UnitEnum;
 
@@ -49,7 +51,7 @@ class ProductResource extends Resource
 
     public static function canViewCostPrice(?User $user = null): bool
     {
-        return in_array(($user ?? Auth::user())?->role, ['super_admin', 'admin_gudang', 'admin_acc'], true);
+        return in_array(($user ?? Auth::user())?->role, ['super_admin', 'admin_gudang', 'admin_toko', 'admin_acc'], true);
     }
 
     public static function canCreateFromPurchase(?User $user = null): bool
@@ -201,8 +203,20 @@ class ProductResource extends Resource
                                             ->options(QtyFormatter::UNIT_OPTIONS)
                                             ->default('Pcs')
                                             ->required(),
+                                        TextEntry::make('original_price_hint')
+                                            ->label('Harga Original')
+                                            ->icon('heroicon-o-tag')
+                                            ->badge()
+                                            ->color('warning')
+                                            ->visible(fn (?Model $record): bool => $record instanceof ProductVariantSize
+                                                && $record->price !== null
+                                                && (float) $record->price > 0)
+                                            ->state(fn (?Model $record): string => $record instanceof ProductVariantSize && $record->price !== null
+                                                ? RupiahInput::format($record->price)
+                                                : '-')
+                                            ->helperText('Referensi harga original yang tersimpan pada data karpet ini.'),
                                         RupiahInput::make('cost_price', 'Harga Pokok / Modal')
-                                            ->helperText('Bisa dikosongkan. Hanya terlihat oleh Super Admin, Gudang, dan Keuangan.')
+                                            ->helperText('Bisa dikosongkan. Digunakan sebagai harga modal / dasar perhitungan laporan penjualan.')
                                             ->visible(fn (): bool => static::canViewCostPrice()),
                                     ]),
                             ]),

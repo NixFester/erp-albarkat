@@ -133,6 +133,7 @@ class ViewProduct extends ViewRecord
                     'id' => $size->id,
                     'size' => $size->size,
                     'unit' => QtyFormatter::normalizeUnit($size->unit),
+                    'original_price' => ($size->price !== null && (float) $size->price > 0) ? (float) $size->price : null,
                     'cost_price' => ($canViewCostPrice && $size->cost_price !== null) ? (float) $size->cost_price : null,
                     'qty' => QtyFormatter::normalize((float) $size->inventory->sum('qty')),
                 ])->all(),
