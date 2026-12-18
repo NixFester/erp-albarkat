@@ -4,7 +4,12 @@ namespace App\Filament\Resources\ProductResource\Pages;
 
 use App\Filament\Resources\ProductResource;
 use App\Filament\Resources\SupplierPurchaseResource;
+use App\Filament\Support\BranchScope;
+use App\Filament\Support\QtyFormatter;
 use App\Models\Product;
+use App\Models\ProductVariantSize;
+use App\Models\Store;
+use App\Services\InventoryService;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
@@ -31,6 +36,13 @@ class CreateProduct extends CreateRecord
      */
     public array $existingSizeIdsBeforeEdit = [];
 
+    public ?int $resolvedStockStoreId = null;
+
+    /**
+     * @var array<int, bool>
+     */
+    protected array $appliedStockSizeIds = [];
+
     public function mount(): void
     {
         $this->fromPurchase = request()->boolean('from_purchase') && session()->has('supplier_purchase_draft');
@@ -49,7 +61,7 @@ class CreateProduct extends CreateRecord
             ->operation($existingRecord ? 'edit' : 'create');
     }
 
-    public function getTitle(): string | Htmlable
+    public function getTitle(): string|Htmlable
     {
         if ($this->existingProductId !== null) {
             return 'Ubah / Tambah Varian Merk Karpet';
@@ -168,7 +180,14 @@ class CreateProduct extends CreateRecord
         $this->existingProductId = (int) $existing->id;
         $this->duplicateProductName = $existing->name;
 
-        $this->form->model($existing)->operation('edit')->fill($existing->attributesToArray());
+        $currentStockStoreId = $this->data['stock_store_id']
+            ?? ProductResource::scopedStoreId()
+            ?? BranchScope::defaultStoreId();
+
+        $this->form->model($existing)->operation('edit')->fill([
+            ...$existing->attributesToArray(),
+            'stock_store_id' => $currentStockStoreId,
+        ]);
 
         Notification::make()
             ->info()
@@ -188,6 +207,12 @@ class CreateProduct extends CreateRecord
             ->title('Silakan masukkan merk karpet lain')
             ->body('Nama merk yang Anda masukkan sudah terdaftar. Silakan ketik nama merk karpet lain yang berbeda.')
             ->send();
+    }
+
+    protected function beforeValidate(): void
+    {
+        $this->appliedStockSizeIds = [];
+        $this->resolvedStockStoreId = $this->resolveStockStoreId($this->data['stock_store_id'] ?? null);
     }
 
     protected function beforeCreate(): void
@@ -220,6 +245,9 @@ class CreateProduct extends CreateRecord
      */
     protected function handleRecordCreation(array $data): Model
     {
+        $this->resolvedStockStoreId = $this->resolveStockStoreId($data['stock_store_id'] ?? null);
+        unset($data['stock_store_id']);
+
         $data['name'] = trim((string) ($data['name'] ?? ''));
 
         if ($this->existingProductId !== null) {
@@ -280,5 +308,45 @@ class CreateProduct extends CreateRecord
         }
 
         return parent::getRedirectUrl();
+    }
+
+    protected function resolveStockStoreId(mixed $selectedStoreId): ?int
+    {
+        if (! ProductResource::canInputInitialStock($this)) {
+            return null;
+        }
+
+        if (ProductResource::canViewAllStoreStocks()) {
+            $storeId = is_numeric($selectedStoreId) ? (int) $selectedStoreId : null;
+
+            if ($storeId && Store::whereKey($storeId)->exists()) {
+                return $storeId;
+            }
+
+            return BranchScope::defaultStoreId();
+        }
+
+        return ProductResource::scopedStoreId();
+    }
+
+    public function applyInitialStock(ProductVariantSize $size, mixed $rawQty): void
+    {
+        if (! ProductResource::canInputInitialStock($this) || ! $this->resolvedStockStoreId) {
+            return;
+        }
+
+        $sizeId = (int) $size->id;
+        if (isset($this->appliedStockSizeIds[$sizeId])) {
+            return;
+        }
+
+        $qty = QtyFormatter::parse($rawQty);
+        if ($qty <= 0) {
+            return;
+        }
+
+        $this->appliedStockSizeIds[$sizeId] = true;
+
+        app(InventoryService::class)->increment($this->resolvedStockStoreId, $sizeId, $qty);
     }
 }

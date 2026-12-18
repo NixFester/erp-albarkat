@@ -24,3 +24,5 @@ yarn-error.log
 .vercel
 /docs
 /tests
+AGENTS.md
+CLAUDE.md

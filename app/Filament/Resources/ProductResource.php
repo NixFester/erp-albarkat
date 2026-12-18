@@ -8,6 +8,7 @@ use App\Filament\Support\QtyFormatter;
 use App\Filament\Support\RupiahInput;
 use App\Models\Product;
 use App\Models\ProductVariantSize;
+use App\Models\Store;
 use App\Models\User;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -52,6 +53,19 @@ class ProductResource extends Resource
     public static function canViewCostPrice(?User $user = null): bool
     {
         return in_array(($user ?? Auth::user())?->role, ['super_admin', 'admin_gudang', 'admin_toko', 'admin_acc'], true);
+    }
+
+    public static function canInputInitialStock(mixed $livewire = null, ?User $user = null): bool
+    {
+        if (! ($livewire instanceof Pages\CreateProduct)) {
+            return false;
+        }
+
+        if ($livewire->fromPurchase) {
+            return false;
+        }
+
+        return in_array(($user ?? Auth::user())?->role, ['super_admin', 'admin_gudang', 'admin_toko'], true);
     }
 
     public static function canCreateFromPurchase(?User $user = null): bool
@@ -132,6 +146,18 @@ class ProductResource extends Resource
                             })
                             ->required()
                             ->maxLength(255),
+                        Select::make('stock_store_id')
+                            ->label('Cabang / Gudang Tujuan Stok')
+                            ->prefixIcon('heroicon-o-building-storefront')
+                            ->options(fn () => Store::orderByDesc('is_main')->orderBy('name')->pluck('name', 'id'))
+                            ->default(fn () => static::scopedStoreId() ?? BranchScope::defaultStoreId())
+                            ->disabled(fn (): bool => ! static::canViewAllStoreStocks())
+                            ->dehydrated()
+                            ->required(fn ($livewire): bool => static::canInputInitialStock($livewire))
+                            ->visible(fn ($livewire): bool => static::canInputInitialStock($livewire))
+                            ->helperText(fn (): string => static::canViewAllStoreStocks()
+                                ? 'Pilih cabang atau gudang tempat stok awal karpet ini dimasukkan.'
+                                : 'Stok awal otomatis dimasukkan ke cabang/gudang Anda.'),
                     ]),
 
                 Section::make('Varian & Ukuran Karpet')
@@ -174,13 +200,25 @@ class ProductResource extends Resource
                                     ->image()
                                     ->maxSize(4096),
                                 Repeater::make('sizes')
-                                    ->label('Ukuran, Satuan & Harga Pokok')
+                                    ->label(fn ($livewire): string => static::canInputInitialStock($livewire)
+                                        ? 'Ukuran, Satuan, Jumlah (Qty) & Harga Pokok'
+                                        : 'Ukuran, Satuan & Harga Pokok')
                                     ->relationship()
                                     ->minItems(1)
                                     ->defaultItems(1)
                                     ->addActionLabel('Tambah Ukuran')
                                     ->columnSpanFull()
                                     ->columns(1)
+                                    ->afterCreate(function (array $data, Model $record, $livewire): void {
+                                        if ($livewire instanceof Pages\CreateProduct && $record instanceof ProductVariantSize) {
+                                            $livewire->applyInitialStock($record, $data['initial_qty'] ?? null);
+                                        }
+                                    })
+                                    ->afterUpdate(function (array $data, Model $record, $livewire): void {
+                                        if ($livewire instanceof Pages\CreateProduct && $record instanceof ProductVariantSize) {
+                                            $livewire->applyInitialStock($record, $data['initial_qty'] ?? null);
+                                        }
+                                    })
                                     ->deleteAction(fn (Action $action) => $action->hidden(function (array $arguments, $livewire): bool {
                                         if (! ($livewire instanceof Pages\CreateProduct) || $livewire->existingProductId === null) {
                                             return false;
@@ -203,6 +241,20 @@ class ProductResource extends Resource
                                             ->options(QtyFormatter::UNIT_OPTIONS)
                                             ->default('Pcs')
                                             ->required(),
+                                        TextInput::make('initial_qty')
+                                            ->label(fn (?Model $record): string => $record instanceof ProductVariantSize
+                                                ? 'Tambah Stok (Qty)'
+                                                : 'Jumlah Stok (Qty)')
+                                            ->prefixIcon('heroicon-o-archive-box')
+                                            ->numeric()
+                                            ->step('0.01')
+                                            ->minValue(0)
+                                            ->nullable()
+                                            ->placeholder('Contoh: 10')
+                                            ->helperText(fn (?Model $record): string => $record instanceof ProductVariantSize
+                                                ? 'Opsional: isi angka jika ingin menambah stok ukuran ini di cabang terpilih. Kosongkan jika tidak menambah stok.'
+                                                : 'Masukkan jumlah stok awal untuk cabang terpilih (misal: 10 atau 2.5). Kosongkan atau isi 0 jika belum ada stok.')
+                                            ->visible(fn ($livewire): bool => static::canInputInitialStock($livewire)),
                                         TextEntry::make('original_price_hint')
                                             ->label('Harga Original')
                                             ->icon('heroicon-o-tag')
